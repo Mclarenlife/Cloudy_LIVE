@@ -372,7 +372,7 @@ struct Concert {
         stage.params()->setParameter("bands", F{f.low, f.mid, f.high, f.lift});
         stage.params()->setParameter("hue", F{shot.hue, f.drive});
         stage.params()->setParameter("accent", F{shot.accent, f.spark});
-        float screen = f.screen > 0 && f.screen <= 6 ? f.screen - 1 : -1;
+        float screen = f.screen > 0 && f.screen <= 10 ? f.screen - 1 : -1;
         stage.params()->setParameter("show", F{screen < 0 ? f.wallFrom : screen,
                                                screen < 0 ? f.wallTo : screen, f.wallMix, f.soft});
         stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
@@ -508,7 +508,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 48 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 50 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

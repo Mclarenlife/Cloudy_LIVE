@@ -159,6 +159,8 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 	type sample struct {
 		Frozen   bool
 		Moving   bool
+		Keys     bool
+		Singing  float32
 		Tick     int
 		Pos      time.Duration
 		Style    concertPreferences
@@ -183,15 +185,19 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 		state := sample{Frozen: !a.npShown() || a.npAt() < 1, Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || (!a.npShown() && a.npAt() <= 0), Playing: a.pl.Playing()}
 		if tr := a.pl.Current(); tr != nil {
 			state.Track = tr.Key()
-			state.Moving = a.singerMoves(tr, state.Style.Singer)
+			state.Moving, state.Keys = a.concertLead(tr, state.Style.Singer)
 			state.Banner = concertCredits(tr)
 			// Side panels always use this track's image, even with a fixed palette.
 			state.Cover = a.art.get(sizedImage(tr.Album.ImageURL, 600), true)
 			_, state.Progress = a.pl.ConcertScore()
-			if !state.Style.HideWallLyrics {
-				lines, _ := a.shownLyrics()
-				state.Timed = len(lines) > 0 && !lyrics.IsPlain(lines)
-				state.Line = concertLines(lines, a.lyricPos(), a.settings.LyricTrans)
+			lines, _ := a.shownLyrics()
+			if !state.Keys {
+				pos := a.lyricPos()
+				state.Singing = concertSinging(lines, pos)
+				if !state.Style.HideWallLyrics {
+					state.Timed = len(lines) > 0 && !lyrics.IsPlain(lines)
+					state.Line = concertLines(lines, pos, a.settings.LyricTrans)
+				}
 			}
 		}
 		if !state.Playing {
@@ -225,6 +231,10 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 			frame = host.plan.frame(a.pl.Position(), state.Style, state.Motion)
 		} else {
 			frame = d.read(a.pl, state.Style, state.Motion)
+		}
+		frame[48] = state.Singing
+		if state.Keys {
+			frame[49] = 1
 		}
 		finishDirection(&frame, state.Style.Camera, state.Timed, state.Moving)
 		if !coverReady || state.Cover != lastCover {
@@ -298,10 +308,10 @@ func (a *app) concertMenu() {
 		}
 		a.menuBelow(b, false, [][]menuAction{{
 			a.concertPlanMenu(),
-			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台", "横移跟拍", "看台俯冲", "沿台推进", "侧翼弧线", "乐队近景", "贝斯近景", "吉他近景", "主唱跟拍", "鼓手近景"),
-			choose("主唱", &pref.Singer, 0, "自动", "中央站定", "无歌词也走动"),
+			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台", "横移跟拍", "看台俯冲", "沿台推进", "侧翼弧线", "乐队近景", "贝斯近景", "吉他近景", "主唱／键盘跟拍", "鼓手近景"),
+			choose("主唱", &pref.Singer, 0, "自动", "中央站定", "无歌词也走动", "键盘手"),
 			choose("配色", &pref.Palette, 0, "跟随封面", "熔金", "冰蓝", "紫罗兰", "按音频选色"),
-			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "万花镜", "日冕", "声浪"),
+			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "潮汐", "日冕", "声浪", "云海", "光廊", "星轨", "余烬"),
 			choose("灯阵", &pref.Lights, 0, "跟随音乐", "垂直光幕", "平行扫光", "交叉矩阵", "收束天幕", "全场扇形", "螺旋追光"),
 			choose("画质", &pref.Quality, -1, "节能", "标准", "精细"),
 		}, {

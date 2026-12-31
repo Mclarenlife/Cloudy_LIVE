@@ -9,7 +9,7 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [48]float32
+type concertFrame = [50]float32
 
 // These two channels follow the six cover components.
 const (

@@ -42,6 +42,8 @@ inline const Runway &runway() {
     return path;
 }
 inline V leadPosition(const Frame &f) {
+    if (f.keys > 0)
+        return {0, 1.8f, -30.1f};
     return f.distance > 0 ? runway().at(f.distance) : V{0, 1.749f, -27.7f};
 }
 
@@ -109,14 +111,20 @@ struct Performance : Mesh {
             limb(pick + g.along * (.023f * finger), tip, .021f, .014f, skin);
         }
         float pos = (bass ? .609f : .516f) + .079f * sinf(.79f * f.beat) + .038f * sinf(.35f * f.beat);
-        V fret = g.pt(pos, -.012f, .05f);
+        V fret = g.pt(pos, -.066f, .013f);
         V left = g.pt(pos - .037f, -.135f, -.008f);
         V other = shoulder + X * .307f;
-        hand(other, bend(other, left, {.29f, -1, -.13f}, .408f, .391f), left, fret, shirt);
-        for (int i = 0; i < 3; i++) {
-            V p = fret + g.along * ((i - 1) * .033f);
-            limb(p - g.up * .041f + Z * .032f, p + g.up * .062f, .018f, .012f, skin);
+        hand(other, bend(other, left, {.29f, -1, -.13f}, .408f, .391f), left, fret, shirt, .9f);
+        for (int i = 0; i < 4; i++) {
+            float dx = (i - 1.5f) * .036f;
+            float curl = .5f + .5f * cosf(phase * .5f + i * 1.9f);
+            V p = fret + g.along * dx;
+            V joint = p + g.up * .049f + Z * (.072f + .014f * curl);
+            V tip = g.pt(pos + dx * 1.19f, .016f + .019f * sinf(float(i)), .048f + .021f * curl);
+            limb(p, joint, .018f, .016f, skin);
+            limb(joint, tip, .016f, .012f, skin);
         }
+        limb(fret - Z * .034f, g.pt(pos - .02f, .061f, -.012f), .021f, .017f, skin);
     }
     // Instruments and hands share one moving reference frame. Reuse the
     // carved bodies and fretwork rather than triangulating them every tick.
@@ -228,8 +236,77 @@ struct Performance : Mesh {
             p = hip + turn(roll(pitch(p - pivot, lean), tilt), yaw);
         }
     }
+    // Standing five-octave piano. Fingertips and keys use the same
+    // contact curve. The two hands phrase independently in separate registers.
+    void piano(const Frame &f, V base, V upper) {
+        const V red{.46f, .012f, .013f}, metal{.19f, .20f, .23f};
+        V deck = base + Y * 1.34f + Z * .61f;
+        auto part = [&](float x, float y, float z, float w, float h, float d, V color) {
+            box(deck + V{x, y, z}, {w, h, d}, color, Musician);
+        };
+        for (float d : {-1.f, 1.f}) {
+            V foot = base + X * (d * .69f) + Y * .046f + Z * .61f;
+            V top = deck - X * (d * .59f) - Y * .132f;
+            limb(foot, top, .046f, .046f, ink);
+            limb(foot - Z * .29f, foot + Z * .29f, .046f, .046f, ink);
+            limb(top - Z * .22f, top + Z * .22f, .038f, .038f, ink);
+            for (float z : {-.29f, .29f})
+                capsule(foot + Z * z, {.052f, .048f, .056f}, ink);
+            part(d * 1.005f, 0, 0, .101f, .205f, .56f, red);
+        }
+        part(0, -.068f, 0, 2.02f, .097f, .545f, ink);
+        part(0, .01f, .118f, 1.92f, .164f, .312f, red);
+        part(0, .096f, .111f, 1.88f, .015f, .281f, ink);
+        part(0, .017f, .279f, 1.88f, .058f, .015f, ink);
+        part(0, .109f, .119f, .21f, .009f, .09f, {.12f, .71f, 1.4f});
+        for (int i = 0; i < 16; i++) {
+            float x = (i < 8 ? -1 : 1) * (.193f + .092f * (i % 8));
+            part(x, .125f, .105f, .035f, .048f, .042f, metal);
+            part(x, .107f, .026f, .029f, .01f, .022f, i % 3 ? red : white);
+            part(x, .017f, .29f, .018f, .018f, .012f, metal);
+        }
+        limb(base + V{0, .646f, .55f}, base + V{0, .646f, .677f}, .087f, .087f, metal);
+        part(.24f, -1.302f, -.368f, .114f, .068f, .192f, ink);
+        // Player's left plays slower chord pulses on the bass side.
+        constexpr float pitchWidth = .052f;
+        std::array<float, 36> press{};
+        for (float d : {-1.f, 1.f}) {
+            float beat = f.beat * (d > 0 ? .5f : 1.f), phase = beat - floorf(beat);
+            // Change register only after lifting the fingers.
+            auto position = [&](float n) {
+                return roundf(17.5f + d * 6.45f + 2.85f * sinf(.85f * n) + .86f * sinf(n * 1.73f));
+            };
+            float n = floorf(beat);
+            float center = position(n) + (position(n + 1) - position(n)) * ease((phase - .60f) / .4f);
+            float pulse = ease(phase / .12f) * (1 - ease((phase - .36f) / .24f));
+            float lift = .041f * (1 - pulse) + .019f * (1 - f.power);
+            V palm = deck + V{(center - 17.5f) * pitchWidth, .122f + lift, -.273f};
+            V wrist = palm - Z * .076f + Y * .017f;
+            V root = upper + X * (d * .293f);
+            hand(root, bend(root, wrist, X * (d * .65f) - Y - Z * .48f, .39f, .38f), wrist, palm, skin,
+                 .83f);
+            for (int j = -2; j <= 2; j++) {
+                float weight = pulse * (j % 2 == 0 ? 1.f : .21f);
+                float k = center + j * .95f;
+                int key = int(roundf(k));
+                press[key] = std::max(press[key], weight);
+                V mid = palm + V{j * .034f, -.014f, .068f - .007f * j * j};
+                V tip =
+                    deck + V{(k - 17.5f) * pitchWidth, .091f - .054f * weight, -.169f - .006f * j * j};
+                limb(palm + X * (j * .023f), mid, .018f, .015f, skin);
+                limb(mid, tip, .015f, .012f, skin);
+            }
+        }
+        for (int i = 0; i < 36; i++) {
+            float x = (i - 17.5f) * pitchWidth;
+            part(x, .009f - .015f * press[i], -.153f, .049f, .084f, .228f, white);
+            // Seen from the audience, the keyboard runs high to low.
+            if (i < 35 && i % 7 != 0 && i % 7 != 4)
+                part(x + .026f, .073f, -.088f, .032f, .05f, .12f, ink);
+        }
+    }
     void singer(const Frame &f) {
-        const bool vocal = f.distance > 0;
+        const bool keys = f.keys > 0, vocal = !keys && f.distance > 0;
         float stride = vocal ? f.stride : 0, run = f.run * stride, offer = vocal ? f.invite : 0;
         V base = leadPosition(f);
         V path = runway().at(f.distance + .42f) - runway().at(f.distance - .42f);
@@ -238,8 +315,8 @@ struct Performance : Mesh {
         float angle = atan2f(path.x, path.z);
         if (path.z < 0 && base.x < 0 && angle > 0)
             angle -= 2 * pi;
-        float groove = vocal ? (1 - stride) * (.54f + .46f * f.drive) : 0;
-        float facing = angle * stride + .33f * groove * sinf(f.beat * .49f);
+        float groove = f.motion == 2 ? (1 - stride) * (.54f + .46f * f.drive) : 0;
+        float facing = keys ? 0 : angle * stride + .33f * groove * sinf(f.beat * .49f);
         V front{sinf(facing), 0, cosf(facing)}, side = cross(Y, front);
         float phase = f.cycles * 2 * pi, sway = stride * sinf(phase);
         float bounce = stride * (.034f + .045f * run) * cosf(phase * 2);
@@ -258,7 +335,7 @@ struct Performance : Mesh {
             V foot = mix(base + side * d * .127f + front * (d * .13f), runway().at(f.distance + step),
                          stride);
             foot += side * (.122f * d) + Y * (.087f + stride * (.165f + .245f * run) * lift);
-            if (!vocal)
+            if (!vocal && !keys)
                 foot.y -= d * .009f;
             V hip = hips + side * (.123f * d);
             V knee = bend(hip, foot, front + side * (d * .052f), .59f, .588f);
@@ -272,40 +349,94 @@ struct Performance : Mesh {
                   front * (.06f + .12f * run + .075f * groove * (.5f + .5f * cosf(pi * f.beat)) +
                            .073f * offer) +
                   side * shift;
+        if (keys)
+            upper += Z * (.078f + .04f * groove);
         V head = upper + Y * .304f + front * .069f;
         capsule(hips, {.226f, .158f, .164f}, ink, side, front);
         Artist artist{*this, Role::Singer, side, front};
         artist.outfit(hips, upper);
         limb(upper, head, .086f, .085f, skin);
+        size_t neck = vertices.size();
         artist.head(head);
-        V mic =
-            vocal ? head + front * .217f - Y * .101f : hips + front * .25f + Y * .253f - side * .354f;
-        V low = vocal ? front * .254f - Y * .167f - side * .094f : front * .05f - Y * .273f;
-        // Lift away from the face, extend the grille toward the stands,
-        // and sweep across the crowd before returning to the mouth.
-        V reach = front * .72f + Y * (.49f + .126f * cosf(f.beat * 1.4f)) -
-                  side * (.29f + .177f * sinf(f.beat * .73f));
-        mic = mix(mic, upper + reach, offer) + Y * (.085f * sinf(offer * pi));
-        V end = mic + normalize(mix(low, -normalize(reach + side * .29f) * .308f, offer)) * .308f;
-        limb(mic, end, .031f, .027f, ink);
-        capsule(mic, {.057f, .058f, .059f}, white);
-        V grip = mix(mic, end, .65f), root = upper - side * .293f;
-        V wrist = grip - side * .084f - Y * .063f;
+        if (keys) {
+            V pivot = head - Y * .13f;
+            for (size_t i = neck; i < vertices.size(); i++) {
+                V &v = vertices[i].point;
+                v = pivot + turn(pitch(v - pivot, .37f + .16f * groove * cosf(f.beat * pi)),
+                                 .16f * sinf(f.beat * .76f));
+            }
+            piano(f, base, upper);
+            return;
+        }
+        // The mic grille stays at the mouth for the entire sung phrase.
+        // The arm clears the chest on the way down to the right thigh.
+        float sing = f.singing;
+        float invite = offer * (1 - sing);
+        V mouth = head + front * .224f - Y * .094f;
+        V low = hips - side * .411f + front * (.205f - .112f * sway) + Y * (.191f + .087f * run);
+        V reach = front * .681f + Y * (.482f + .068f * cosf(f.beat * 1.4f)) -
+                  side * (.32f + .139f * sinf(f.beat * .73f));
+        V mic = mix(low, mouth, sing) + front * (.237f * sinf(pi * sing));
+        mic = mix(mic, upper + reach, invite) + front * (.173f * sinf(pi * invite));
+        V axis = mix(-Y * .274f + front * .045f, front * .248f - Y * .131f - side * .102f, sing);
+        axis = mix(axis, -normalize(reach + side * .29f) * .308f, invite);
+        V end = mic + normalize(axis) * .308f;
+        limb(mic, end, .031f, .023f, ink);
+        limb(mix(mic, end, .143f), mix(mic, end, .183f), .034f, .034f, white);
+        capsule(mic, {.055f, .058f, .056f}, white);
+        V grip = mix(mic, end, .60f), root = upper - side * .293f;
+        V wrist = grip - side * .073f - Y * (.05f + .025f * sing);
         hand(root, bend(root, wrist, -side - Y, .387f, .356f), wrist, grip, skin, .88f);
+        // While singing only the free hand conducts, sweeps or reaches up.
         V other = upper + side * .293f;
-        V elbow = other + side * .104f - Y * .353f + front * (.19f * sway);
-        V swing = elbow + front * (.17f + run * .175f + .14f * sway) - Y * (.278f - .239f * run);
-        float open = offer + .35f * groove * (1 - offer) * (.5f + .5f * sinf(f.beat * .98f));
-        swing = mix(swing, other + side * .393f + front * .343f + Y * .404f, open);
-        elbow = mix(elbow, bend(other, swing, side - Y, .387f, .356f), open);
-        hand(other, elbow, swing, swing + front * .069f + Y * (.15f * open - .064f), skin, .88f);
+        float wave = .5f + .5f * sinf(f.beat * 1.57f);
+        float phrase = .5f + .5f * cosf(f.beat * pi * .125f);
+        float active = f.motion == 2 ? 1.f : 0.f;
+        float open = active * std::max(offer, (.43f + .49f * f.drive) * ease(phrase * 1.44f) *
+                                                  (.74f + .26f * wave));
+        float raise = active * ease((phrase - .69f) * 3.22f) * (.57f + .43f * f.intensity);
+        V rest =
+            other + side * .094f - Y * (.676f - .27f * run) + front * (.17f + .22f * sway + .115f * run);
+        V conduct = other + side * (.21f + .18f * wave) + front * (.49f - .16f * wave) +
+                    Y * (-.146f + .297f * wave);
+        V target = mix(rest, conduct, open);
+        target = mix(target, other + side * .245f + front * .208f + Y * .648f, raise);
+        V elbow = bend(other, target, side - Y, .387f, .356f);
+        V palm = target + normalize(target - elbow) * .106f;
+        hand(other, elbow, target, palm, skin, .88f);
+        for (int j = -1; j <= 2; j++) {
+            V finger = palm + side * ((j - .5f) * .023f);
+            limb(finger,
+                 finger + normalize(target - elbow) * (.066f + .055f * open) +
+                     side * ((j - .5f) * .011f),
+                 .017f, .011f, skin);
+        }
     }
     explicit Performance(const Frame &f) {
-        vertices.reserve(37000);
-        indices.reserve(56000);
+        vertices.reserve(65000);
+        indices.reserve(98000);
         strings(f, true);
         strings(f, false);
+        // A common index buffer is shared across track changes. Pad the
+        // smaller lead mesh with degenerate quads, never a second performer.
+        static const size_t leadSize = []() {
+            Performance measuring;
+            Frame pose{};
+            measuring.singer(pose);
+            size_t lead = measuring.vertices.size();
+            measuring.vertices.clear();
+            measuring.indices.clear();
+            pose.keys = 1;
+            measuring.singer(pose);
+            return std::max(lead, measuring.vertices.size());
+        }();
+        size_t total = vertices.size() + leadSize;
         singer(f);
+        while (vertices.size() < total)
+            quad({}, {}, {}, {});
     }
+
+  private:
+    Performance() = default;
 };
 } // namespace live

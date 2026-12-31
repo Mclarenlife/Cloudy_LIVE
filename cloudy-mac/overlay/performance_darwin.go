@@ -9,41 +9,96 @@ import (
 	"github.com/nya-owo/cloudy/internal/music"
 )
 
-// Use the entire song's lyric status, never the currently visible line.
-// No lyric lookup or audio demixing is initiated by the renderer.
-func (a *app) singerMoves(tr *music.Track, mode int) bool {
-	if tr == nil || mode == 1 {
-		return false
-	}
+// Only positive track-level evidence switches instruments. Loading, failed
+// lyrics and instrumental breaks within a vocal track are separate cases.
+func (a *app) concertLead(tr *music.Track, mode int) (moving, keys bool) {
 	raw, loaded := a.pl.Lyrics()
 	wiki := &a.more.wiki
-	if wiki.track == tr.Ref() && wiki.wiki != nil && wiki.wiki.Features.Instrumental {
-		return false
+	if mode == 3 || (wiki.track == tr.Ref() && wiki.wiki != nil && wiki.wiki.Features.Instrumental) || instrumentalTrack(tr.Name, raw) {
+		return false, true
 	}
-	return concertVocals(tr.Name, raw, loaded, a.pl.LyricsFailed(), mode == 2)
+	return mode != 1 && concertVocals(raw, loaded, a.pl.LyricsFailed(), mode == 2), false
 }
 
-func concertVocals(title string, lines []lyrics.Line, loaded, failed, allowUnknown bool) bool {
-	if pureMusic(lines) {
+func vocalText(text string) bool {
+	v := strings.Trim(strings.ToLower(strings.TrimSpace(text)), "()（）[]【】 ")
+	switch v {
+	case "", "instrumental", "纯音乐", "純音樂", "伴奏", "间奏", "間奏", "前奏", "尾奏", "intro", "outro", "interlude", "solo", "music", "♪", "♫", "…", "...":
 		return false
+	}
+	return !lyrics.IsCredit(text)
+}
+
+func instrumentalTrack(title string, lines []lyrics.Line) bool {
+	if pureMusic(lines) {
+		return true
 	}
 	label := strings.ToLower(strings.TrimSpace(title))
 	for _, s := range []string{"纯音乐", "純音樂", "instrumental", "伴奏", "inst.", "inst"} {
 		if label == s || strings.HasSuffix(label, " - "+s) || strings.HasSuffix(label, " ("+s+")") || strings.HasSuffix(label, "("+s+")") || strings.HasSuffix(label, "（"+s+"）") || strings.HasSuffix(label, "["+s+"]") {
-			return false
+			return true
 		}
 	}
+	said := false
+	for _, l := range lines {
+		switch strings.ToLower(strings.Trim(strings.TrimSpace(l.Text), "()（）[]【】 ")) {
+		case "instrumental", "伴奏", "純音樂", "純音樂，請欣賞", "纯音乐":
+			said = true
+		default:
+			if vocalText(l.Text) {
+				return false
+			}
+		}
+	}
+	return said
+}
+
+func concertVocals(lines []lyrics.Line, loaded, failed, allowUnknown bool) bool {
 	if !loaded || failed {
 		return allowUnknown
 	}
-	for _, line := range lines {
-		v := strings.Trim(strings.ToLower(strings.TrimSpace(line.Text)), "()（）[]【】 ")
-		if v == "" || lyrics.IsCredit(v) || v == "instrumental" || v == "纯音乐" || v == "純音樂" || v == "伴奏" {
-			continue
+	for _, l := range lines {
+		if vocalText(l.Text) {
+			return true
 		}
-		return true
 	}
 	return allowUnknown && len(lines) == 0
+}
+
+// Sample directly in shifted lyric time so scrubbing, pausing and hiding
+// the screens all give the same microphone position. Hold through breaths.
+func concertSinging(lines []lyrics.Line, pos time.Duration) float32 {
+	if len(lines) == 0 {
+		return 0
+	}
+	if lyrics.IsPlain(lines) {
+		if concertVocals(lines, true, false, false) {
+			return 1
+		}
+		return 0
+	}
+	const hold = 320 * time.Millisecond
+	const travel = 480 * time.Millisecond
+	var weight float32
+	// Check the current phrase and any phrase about to start, ignoring
+	// credits or section labels between them.
+	i := lyrics.Index(lines, pos)
+	for j := max(0, i); j < len(lines) && lines[j].At <= pos+hold+travel; j++ {
+		l := lines[j]
+		if !vocalText(l.Text) {
+			continue
+		}
+		end := l.End
+		if l.Timed && len(l.Words) > 0 && l.Words[len(l.Words)-1].End > l.At {
+			end = l.Words[len(l.Words)-1].End
+		}
+		if end <= l.At {
+			end = l.At + 6*time.Second
+		}
+		gap := max(l.At-pos, pos-end)
+		weight = max(weight, stageEase(float32(hold+travel-gap)/float32(travel)))
+	}
+	return weight
 }
 
 type footsteps struct {
@@ -57,7 +112,7 @@ func stageEase(x float32) float32 {
 }
 
 // Use one transport clock for movement and gestures. A stationary singer
-// still performs; zero distance is reserved for the instrumental pose.
+// still performs; zero distance anchors the performer at centre stage.
 type blocking struct {
 	step                                               footsteps
 	moveUntil, stopUntil, inviteAt, runUntil, nextJump float32

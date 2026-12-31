@@ -139,13 +139,19 @@ fragment {
             }
             return col;
         } else if(look<3.5) {
-            // Kaleidoscopic prism blades, folded in polar coordinates.
-            float fold=abs(fract((ang+.14*t)*1.59155)-.5);
-            vec2 v=vec2(log(r+.023)*1.38-.18*b,fold*2.);
-            float blade=fract(v.x+v.y*.7+sin(t*.46)*.3);
-            float mask=trace(blade-.5,33.)+.17*blade;
-            float rim=trace(fract(v.x-v.y*.72)-.5,56.);
-            return mix(h,z,fold*2.)*(mask+.18*rim)*(1.5+drive)+z*(rim*.97+trace(r,12.));
+            // Tidal moon, rippled reflection and a fine luminous horizon.
+            float y=q.y+.073;
+            vec2 moon=vec2(q.x-.27,y-.207);
+            float d=length(moon)-.135;
+            vec3 sky=h*(.094+.51*trace(y,6.)+.41*trace(d,11.))+vec3(stars*.57);
+            float haze=noise2(vec2(q.x*5.-t*.095,y*33.));
+            if(y>0.) return sky+z*(1.-smoothstep(-.002,.003,d))*(1.61-.47*haze)+h*haze*.16;
+            float depth=1./(.105-y);
+            vec2 wave=vec2(q.x*depth*5.,depth*13.+t*1.23);
+            float crest=noise2(wave)+.38*noise2(wave*2.7+t*.34);
+            float path=trace(abs(moon.x)+(crest-.68)*.39,6.1);
+            return h*(.051+.55*crest*crest*exp(y*3.)+trace(y,112.))
+                 +z*path*(.28+smoothstep(.59,1.1,crest)*(1.9+bands.x));
         } else if(look<4.5) {
             // Multiple fine concentric gates, advancing with the beat.
             vec2 v=uv-vec2(0.,-.035);
@@ -157,6 +163,65 @@ fragment {
             float heat=trace(x,5.)*(.48+shard);
             return h*(heat+.16*noise2(q*8.+t*.12)+.44*exp(-rad*2.))+
                    z*(arc*(1.37+1.24*shard)+3.*exp(-rad*8.));
+        }
+        if(look>8.5){
+            // Wind-blown sparks lifting out of a bed of slow rolling smoke.
+            float y=q.y+.5;
+            vec2 w=vec2(q.x*3.+sin(y*5.-t*.54)*.23,y*3.-t*.36);
+            float smoke=noise2(w+noise2(w*2.7))+.34*noise2(6.*w);
+            vec3 fire=h*(.019+smoke*smoke*exp(-y*3.4)*(1.23+drive));
+            for(int j=0;j<4;j++){
+                float layer=float(j);
+                vec2 v=(q+vec2(.036*sin(4.*y+t*.65+layer),-t*(.081+layer*.047)))*vec2(11.+layer*9.,5.+layer*4.);
+                vec2 tile=floor(v);
+                float seed=hash2(tile);
+                vec2 delta=fract(v)-.5;
+                delta.x+=.21*sin(seed*45.+b*.38);
+                float fleck=length(vec2(delta.x+delta.y*.18,delta.y*.25));
+                fire+=mix(h,z,seed)*step(.54,seed)*(trace(fleck,19.)+2.8*trace(fleck,54.))*(1.4-y+.34*bands.z);
+            }
+            return fire;
+        }
+        if(look>7.5){
+            // Long exposure over a low, broken mountain silhouette.
+            vec2 v=q-vec2(-.37,.136);
+            float rad=length(v),theta=atan(v.y,v.x+.00001);
+            float band=floor(rad*129.);
+            float seed=hash2(vec2(band,7.));
+            float trail=pow(.5+.5*cos(theta*(2.+floor(seed*4.))+seed*221.-t*.22),5.);
+            float line=trace(fract(rad*129.)-.5,8.);
+            float hill=noise2(vec2(q.x*5.+t*.012,13.))*.19+.044*noise2(q*39.);
+            if(q.y<-.38+hill)return h*.033;
+            return h*(.055+.34*trace(q.y+.29,6.)+.35*trace(rad,4.))+
+                mix(z,h,seed)*line*trail*(1.1+bands.z)*smoothstep(.05,.21,rad)+vec3(stars*.38);
+        }
+        if(look>6.5){
+            // Rectangular portals receding to a single vanishing point.
+            vec2 v=vec2(q.x-.094*sin(.41*t),q.y+.069);
+            float dist=max(abs(v.x)*.56,abs(v.y));
+            float depth=-log(max(.01,dist))*3.25+b*.26;
+            float ring=fract(depth)-.5;
+            float strips=trace(ring,36.)+.16*trace(ring,8.);
+            float rail=trace(abs(v.x)*.56-abs(v.y),147.);
+            float haze=trace(length(v),4.);
+            return h*(.038+.28*haze+.46*rail)+mix(h,z,.5+.5*cos(depth*.78))*
+                     (strips*(1.24+drive)*smoothstep(.045,.21,dist)+rail*.61)+z*1.18*trace(length(v),22.);
+        }
+        if(look>5.5){
+            // Backlit clouds, drifting at different depths above the ridges.
+            vec2 v=q*vec2(2.6,4.8)-vec2(.063*t,.0);
+            float clouds=noise2(v)+.49*noise2(v*2.3+t*.024)+.25*noise2(v*5.2);
+            float sun=length(q-vec2(.33,.057));
+            vec3 sky=h*(.068+.43*clouds+.38*trace(q.y,8.))+
+                z*(1.47*trace(sun,4.)+1.7*(1.-smoothstep(.094,.098,sun)))*smoothstep(.15,1.,1.48-clouds*.63);
+            for(int i=0;i<4;i++){
+                float k=float(i);
+                float x=q.x*(3.4+k)+k*19.+t*(.008+.006*k);
+                float ridge=noise2(vec2(x,k))*.211+.067*noise2(vec2(x*4.,k))+.026*noise2(vec2(x*17.,k));
+                float d=q.y+.187+.104*k-ridge;
+                sky=mix(h*(.39-.106*k)+z*.139*trace(d,15.),sky,smoothstep(-.02,.002,d));
+            }
+            return sky;
         }
         // Fine flowing light ribbons, modulated independently by three bands.
         vec3 col=h*.015;
@@ -311,17 +376,29 @@ fragment {
             float shine=pow(max(0.,dot(normal,normalize(key+view))),16.);
             rgb=c.rgb*(.38+max(0.,dot(normal,key))*1.15+.34*h+.34*hit);
             rgb+=rim*(.04+.29*z+.12*h)+shine*(.035+c.rgb*.77);
-            if(a.x>5.5){
+            if(a.x>6.5){
+                vec3 refl=reflect(-view,normal);
+                float bar=trace(abs(refl.y+.32*refl.x)-.57,21.);
+                rgb=c.rgb*(.31+.68*abs(refl.y)+1.96*bar)+.21*z*bar+rim*.35;
+            } else if(a.x>5.5){
                 vec2 grid=a.yz*vec2(138.,157.);
                 float thread=.5+.5*sin(grid.x*3.14)*sin(grid.y*3.14);
                 float fine=1.-smoothstep(.45,1.8,length(fwidth(grid)));
                 float shade=.78+.2*a.z-.21*pow(abs(2.*a.y-1.),6.);
                 rgb*=shade*(1.+fine*(thread-.5)*.63);
             } else if(a.x>4.5){
-                float edge=smoothstep(.54,1.,length(a.yz*vec2(2.55,3.9)));
-                float grain=.5+.5*sin(150.*a.y+2.*sin(a.z*31.+a.y*19.));
-                rgb*=1.-.69*edge;
-                rgb*=a.w>.5?vec3(1.,.96-.58*edge,.89):vec3(.82+.37*grain);
+                vec2 wood=a.yz;
+                float edge=smoothstep(.46,1.,length(wood*vec2(2.62,4.)));
+                float curl=noise2(vec2(wood.x*19.,abs(wood.y)*6.));
+                float grain=.5+.5*sin(177.*wood.x+5.3*curl+abs(wood.y)*17.);
+                float flame=.58+.48*grain+.22*curl;
+                vec3 burst=mix(vec3(.96,.405,.058),vec3(.39,.039,.009),smoothstep(.02,.66,edge));
+                vec3 blue=mix(vec3(.021,.48,.58),vec3(.005,.039,.125),edge)*flame;
+                vec3 varnish=a.w>.5?burst*(1.-.91*edge):blue;
+                vec3 n=normalize(normal+vec3(wood*.41,0.));
+                vec3 refl=reflect(-view,n);
+                float strip=trace(refl.y+refl.x*.39-.06,44.);
+                rgb=varnish*(.84+.23*h+.19*hit)+(.074+.26*strip)*vec3(.34,.46,.58)*strip+.084*rim*z;
             }
         } else if(id>8.5) {
             float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;

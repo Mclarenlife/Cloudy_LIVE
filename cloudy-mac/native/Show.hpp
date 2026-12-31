@@ -13,6 +13,7 @@ struct Frame {
     float burstAge, burstStrength;
     float distance, cycles, run;
     float stride, invite, intensity, bassJump, guitarJump;
+    float singing, keys;
 };
 } // namespace live
 #include "Performance.hpp"
@@ -101,6 +102,12 @@ struct Shot {
             break;
         case 13: {
             V lead = leadPosition(f);
+            if (f.keys > 0) {
+                eye = lead + V{2.12f + .53f * drift, 3.49f, 3.66f};
+                aim = lead + V{0, 1.64f, .31f};
+                fov = 31;
+                break;
+            }
             float profile = .38f + .46f * f.stride + .14f * drift;
             eye = lead + V{7.12f * sinf(profile), 2.68f + .34f * drift, 7.12f * cosf(profile)};
             aim = lead + V{0, 1.34f, 0};

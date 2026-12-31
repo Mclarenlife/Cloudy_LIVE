@@ -22,7 +22,7 @@ func finishDirection(f *concertFrame, manual int, timed, moving bool) {
 	if f[8] == 15 && !timed {
 		f[8] = 0
 	}
-	if f[8] == 13 && !moving {
+	if f[8] == 13 && !moving && f[49] == 0 && f[48] == 0 {
 		f[8] = 10
 	}
 }

@@ -258,19 +258,21 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 
 // A light cue is only a suggestion at a confirmed change of texture.
 func concertWallLook(cue int, density float32, prev int) int {
-	if cue != prev {
-		return cue
+	// Each arrangement has a quiet and a dense treatment, selected
+	// only at a sustained musical change, never from a frame timer.
+	alternatives := [...]int{8, 6, 7, 7, 9, 6}
+	threshold := [...]float32{.39, .34, .68, .59, .72, .43}
+	look := cue
+	if density >= threshold[cue] {
+		look = alternatives[cue]
 	}
-	if density > .76 {
-		return 4
+	if look == prev {
+		if cue != prev {
+			return cue
+		}
+		return alternatives[cue]
 	}
-	if density > .53 {
-		return 2
-	}
-	if density > .30 {
-		return 5
-	}
-	return 0
+	return look
 }
 
 func (r *arrangement) directVideo() {

@@ -112,6 +112,28 @@ int main() {
     playing.invite = 1;
     assert(microphone() > mouth + .08f);
 
+    playing.singing = 1;
+    float singing = microphone();
+    playing.invite = 0;
+    assert(std::abs(microphone() - singing) < .0001f && singing > mouth + .47f);
+    playing.keys = 1;
+    playing.camera = 13;
+    Performance piano(playing);
+    playing.beat += .55f;
+    Performance secondChord(playing);
+    assert(piano.indices == bind.indices && secondChord.indices == bind.indices);
+    assert(leadPosition(playing).z == -30.1f);
+    int depressed = 0;
+    for (size_t k = 0; k < piano.vertices.size(); k++) {
+        auto v = piano.vertices[k];
+        assert(std::isfinite(v.point.x + v.point.y + v.point.z));
+        if (std::abs(v.point.x) < 1 && std::abs(v.point.y - 3.17f) < .04f && v.color.x > .7f &&
+            std::abs(v.point.y - secondChord.vertices[k].point.y) > .001f)
+            depressed++;
+    }
+    assert(depressed > 0);
+    playing.keys = 0;
+    playing.singing = 0;
     float loop = runway().distance.back();
     assert(length(runway().at(0) - runway().at(loop)) < .001f);
     for (int i = 1; i <= 160; i++) {
