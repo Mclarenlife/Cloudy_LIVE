@@ -105,19 +105,71 @@ struct Concert {
     }
     NSString *lastTitle, *lastArtist;
     static constexpr int stripW = 2304, stripH = 256;
-    // Draw two single-line strips once per track. The side screens share one row.
+    // The third row holds a complete pair. Reserve room for both fields
+    // before truncating either, so a long title never evicts the artist.
+    static void crownLine(NSString *title, NSString *artist) {
+        const CGFloat width = stripH * (pi * .5 * crownRadius(crownTop - crownHeight * .5)) /
+                              (crownHeight * sqrtf(1 + coneSlope * coneSlope));
+        CGContextScaleCTM(NSGraphicsContext.currentContext.CGContext, stripW / width, 1);
+        bool paired = title.length && artist.length;
+        CGFloat gap = paired ? stripH * .61 : 0, available = width * .744 - gap;
+        auto run = [](NSString *text, bool name, int size) {
+            NSString *value =
+                [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
+                    componentsJoinedByString:@" "];
+            NSString *family = name ? @"AvenirNext-Medium" : @"AvenirNext-DemiBold";
+            auto font = [NSFont fontWithName:family size:size]
+                            ?: [NSFont systemFontOfSize:size weight:NSFontWeightMedium];
+            NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+            style.lineBreakMode = NSLineBreakByTruncatingTail;
+            return
+                [[NSAttributedString alloc] initWithString:value
+                                                attributes:@{
+                                                    NSFontAttributeName : font,
+                                                    NSForegroundColorAttributeName : NSColor.whiteColor,
+                                                    NSParagraphStyleAttributeName : style,
+                                                    NSKernAttributeName : @(size * (name ? .051 : .023))
+                                                }];
+        };
+        for (int size = 145; size >= 95; size -= 5) {
+            auto song = run(title, false, size), who = run(artist, true, size * .92);
+            CGFloat w = song.size.width, v = who.size.width;
+            if (w + v > available && size > 95)
+                continue;
+            if (w + v > available) {
+                w = std::min(w, std::max(available * .56, available - v));
+                v = std::min(v, available - w);
+            }
+            CGFloat x = (width - w - gap - v) * .5;
+            auto paint = [](NSAttributedString *line, CGFloat origin, CGFloat span) {
+                if (!line.length)
+                    return;
+                CGFloat height = ceil(line.size.height);
+                [line drawInRect:NSMakeRect(origin, (stripH - height) * .5, ceil(span) + 2, height + 2)];
+            };
+            paint(song, x, w);
+            if (paired) {
+                [NSColor.whiteColor setFill];
+                [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x + w + gap * .5 - 12,
+                                                                   stripH * .5 - 12, 24, 24)] fill];
+            }
+            paint(who, x + w + gap, v);
+            break;
+        }
+    }
+    // Draw the three credit rows only on a metadata change.
     void updateBanner(NSString *title, NSString *artist) {
         if ([lastTitle isEqualToString:title] && [lastArtist isEqualToString:artist])
             return;
         constexpr size_t area = stripW * stripH;
-        auto *pixels = (uint8_t *)calloc(area * 2, 1);
+        auto *pixels = (uint8_t *)calloc(area * 3, 1);
         if (!pixels)
             return;
         lastTitle = [title copy];
         lastArtist = [artist copy];
-        for (int row = 0; row < 2; row++) {
+        for (int row = 0; row < 3; row++) {
             NSString *value = row ? artist : title;
-            if (!value.length)
+            if (!value.length && row < 2)
                 continue;
             value = [[value componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
                 componentsJoinedByString:@" "];
@@ -130,6 +182,12 @@ struct Concert {
             [NSGraphicsContext saveGraphicsState];
             NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx
                                                                                        flipped:NO];
+            if (row == 2) {
+                crownLine(title, artist);
+                [NSGraphicsContext restoreGraphicsState];
+                CGContextRelease(ctx);
+                continue;
+            }
             // Match font proportions to each physical sign, independent of atlas width.
             CGFloat width = stripH * (row ? sideWidth / artistHeight : mainWidth / titleHeight);
             CGContextScaleCTM(ctx, stripW / width, 1);
@@ -173,8 +231,9 @@ struct Concert {
         }
         marquee->setImage(
             *engine, 0,
-            Texture::PixelBufferDescriptor(pixels, area * 2, Texture::Format::R, Texture::Type::UBYTE,
+            Texture::PixelBufferDescriptor(pixels, area * 3, Texture::Format::R, Texture::Type::UBYTE,
                                            [](void *data, size_t, void *) { free(data); }));
+        marquee->generateMipmaps(*engine);
     }
     NSString *lastLeft, *lastRight;
     bool initializedText = false;
@@ -342,12 +401,15 @@ struct Concert {
         stage.params()->setParameter("words", text, TextureSampler(TextureSampler::MagFilter::LINEAR));
         marquee = Texture::Builder()
                       .width(stripW)
-                      .height(2 * stripH)
-                      .levels(1)
+                      .height(3 * stripH)
+                      .levels(5)
+                      .usage(Texture::Usage::DEFAULT | Texture::Usage::BLIT_SRC |
+                             Texture::Usage::BLIT_DST | Texture::Usage::GEN_MIPMAPPABLE)
                       .format(Texture::InternalFormat::R8)
                       .build(e);
         stage.params()->setParameter("credits", marquee,
-                                     TextureSampler(TextureSampler::MagFilter::LINEAR));
+                                     TextureSampler(TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR,
+                                                    TextureSampler::MagFilter::LINEAR));
         cover = Texture::Builder()
                     .width(coverSide)
                     .height(coverSide)

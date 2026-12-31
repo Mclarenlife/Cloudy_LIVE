@@ -59,7 +59,8 @@ struct Shot {
             crane(1.56f + .24f * drift, 47, 13 + 3 * drift, 15.5f, 53);
             break;
         case 10:
-            crane(.21f * drift, 19, 7.9f, 5.44f, 32);
+            // Stay beneath the sloping wall while exposing the circular LED floor.
+            crane(.28f * drift, 13.7f, 10.95f + 1.53f * drift, 4.61f, 47);
             break;
         case 11:
         case 12: {

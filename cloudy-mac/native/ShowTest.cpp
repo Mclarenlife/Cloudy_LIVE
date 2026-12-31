@@ -157,17 +157,55 @@ int main() {
     }
     Mesh arena;
     arena.roundStage();
-    int panels = 0;
+    int panels = 0, crown = 0, floor = 0, joins = 0;
     for (const auto &v : arena.vertices) {
         assert(v.color.w != float(Screen) && v.color.w != float(Chrome) && v.color.w != float(Deck));
+        if (v.color.w == float(Crown)) {
+            ++crown;
+            assert(v.data.x >= 0 && v.data.x <= 1.0001f);
+            assert(fabsf(hypotf(v.point.x, v.point.z) - crownRadius(v.point.y)) < .001f);
+            assert(fabsf(v.point.y - (crownTop - crownHeight * v.data.y)) < .001f);
+            if (v.data.x == 0 && v.data.y < .01f)
+                ++joins;
+        }
+        if (v.color.w == float(Disc)) {
+            ++floor;
+            assert(v.point.y == 4 && hypotf(v.point.x, v.point.z) < 6.56f);
+        }
         if (v.color.w != float(Canopy))
             continue;
         ++panels;
         float r = hypotf(v.point.x, v.point.z);
-        assert(std::abs(r - (coneFoot + (coneLip - coneFoot) * v.data.y)) < .001f);
+        assert(std::abs(r - (coneFoot + (crownBase - coneLow) * coneSlope * v.data.y)) < .001f);
+        assert(std::abs(v.point.y - (coneLow + (crownBase - coneLow) * v.data.y)) < .001f);
         assert(v.data.x >= 0 && v.data.x <= 1 && v.data.y >= 0 && v.data.y <= 1);
     }
     assert(panels == 192 * 16 * 4);
+    assert(floor == 192 * 4 && crown == 192 * 4 && joins == 4);
+    int sticks = 0;
+    for (int i = 0; i < 128; i++) {
+        V o = radial(i * pi / 64, 22, 0);
+        V in = Mesh::inward(o);
+        assert(length(in + o / 22.f) < .0001f);
+        for (bool close : {false, true}) {
+            Mesh visitor;
+            visitor.seed = 721 + i * 513;
+            visitor.guest(o, 1.8f, i / 128.f, close, true);
+            bool face = false;
+            for (const auto &v : visitor.vertices) {
+                if (v.color.w == float(LightStick)) {
+                    assert(dot(v.point - o, in) > .12f && v.point.y > 1.66f);
+                    ++sticks;
+                }
+                if (v.color.w == float(Person) && v.color.x == .20f) {
+                    face = true;
+                    assert(dot(v.point - o, in) > .032f);
+                }
+            }
+            assert(face);
+        }
+    }
+    assert(sticks > 100);
     Frame round{};
     round.circular = 1;
     round.motion = 2;

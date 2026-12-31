@@ -26,12 +26,30 @@ vertex {
         vec4 c=getCustom0(), a=getCustom1(), p=materialParams.pulse;
         vec3 pos=getPosition().xyz;
         vec3 d=vec3(0.);
-        if(c.a==3. || c.a==4.) {
+        if(c.a==3. || c.a==4. || c.a==16.) {
             float wave=sin(p.w*1.53+a.z*5.);
             float jump=max(0.,sin(p.w*3.14159+2.1*a.z))*(.07+.22*materialParams.hue.w);
             float sway=wave*.12+sin(a.z*43.+p.x*1.35)*.067;
-            d.x=sway*a.w;
+            // In the round, sway along the row. The hand and the base
+            // of its light stick move together independently of camera yaw.
+            vec2 side=materialParams.lead.w>.5?normalize(vec2(pos.z,-pos.x)):vec2(1.,0.);
+            d.xz=side*sway*a.w;
             d.y=(jump*(.44+.56*a.z)+p.y*.079)*a.w;
+            if(c.a==16.){
+                float len=.43+.11*fract(a.z*133.);
+                float radius=length(pos.xz);
+                float arc=sin(p.w*1.57+a.z*4.7+.11*radius)*(.44+.33*materialParams.hue.w);
+                vec3 axis=vec3(side.x*sin(arc)-side.y*.17,cos(arc),side.y*sin(arc)+side.x*.17);
+                vec3 sight=materialParams.eye.xyz-pos;
+                vec3 span=cross(axis,sight);
+                float width=clamp(length(sight)*.00143,.053,.174);
+                d+=axis*(a.y*len)+span*(width*a.x/max(length(span),.001));
+                float wavefront=.5+.5*cos(radius*.27-p.w*.79+pos.x*.081);
+                float power=.43+.74*wavefront+.35*p.y+.39*materialParams.hue.w;
+                vec3 tint=mix(materialParams.hue.rgb,materialParams.accent.rgb,.28+.5*wavefront);
+                c.rgb=mix(tint,c.rgb,.21+.23*fract(a.z*73.))*power;
+                if(pos.y>3.)c.rgb*=.53;
+            }
             if(c.a==4.) {
                 float dist=length(pos-materialParams.eye.xyz);
                 vec3 front=normalize(materialParams.eye.xyz-pos);
@@ -238,6 +256,37 @@ fragment {
         }
         return result*(.54+.67*materialParams.hue.w+.23*materialParams.pulse.y);
     }
+    // Radial LED mapping keeps the entire horizontal surface continuous.
+    // The moving video feed is underlaid with polar lanes and traveling
+    // wavefronts, including when the overhead wall is solid gold.
+    vec3 danceFloor(vec2 xz) {
+        vec4 pulse=materialParams.pulse;
+        vec3 h=materialParams.hue.rgb,z=materialParams.accent.rgb;
+        float beat=pulse.w,drive=materialParams.hue.w;
+        float r=length(xz)/6.55;
+        float angle=atan(xz.y,xz.x+.00001);
+        float phase=angle+beat*.068;
+        float orbit=phase*6.+1.2*sin(beat*.31+2.*r);
+        float wave=fract(r*2.65-beat*.50)-.5;
+        float trail=trace(wave,13.)+.47*trace(wave-.088,53.);
+        float lobe=.5+.5*cos(orbit);
+        float lane=fract(phase*7.639437+.35*r)-.5;
+        float mark=trace(lane,10.)*smoothstep(.06,.25,r);
+        float flash=.45+.55*drive+.36*pulse.y;
+        vec3 rgb=h*(.049+.16*lobe)+mix(h,z,.35+.65*lobe)*
+                 (trail*(.46+.62*lobe)+mark*(.11+.91*pow(lobe,3.)))*flash;
+        float spin=beat*.084;
+        vec2 xy=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*xz/13.1;
+        vec3 video=displayAt(xy+vec2(0.,.39));
+        rgb+=video/(1.+video)*(.19+.41*lobe);
+        float tick=.5+.5*cos(phase*72.);
+        rgb+=z*(.54*trace(r-.958,185.)+.38*tick*trace(r-.90,60.));
+        vec2 grid=xz*14.;
+        vec2 pix=abs(fract(grid)-.5);
+        float lines=smoothstep(.36,.50,max(pix.x,pix.y));
+        float fine=1.-smoothstep(.35,1.14,length(fwidth(grid)));
+        return rgb*(1.-.27*fine*lines);
+    }
     // Preserve the square sleeve's proportions. Blur into the wings and
     // tint the highlights with the same pair of colours as the physical rig.
     vec3 sleeve(vec2 uv) {
@@ -282,7 +331,21 @@ fragment {
         vec3 view=normalize(materialParams.eye.xyz-q);
         float sweep=pow(.5+.5*cos(.24*q.x+.091*q.z-2.7*sin(b*.71)),15.);
         bool ring=materialParams.lead.w>.5;
-        if(id>13.5){
+        if(id>15.5){
+            float rim=abs(a.x);
+            float cap=1.-smoothstep(.91,1.,a.y);
+            float handle=smoothstep(.16,.22,a.y);
+            float core=1.-smoothstep(.18,.55,rim);
+            float bloom=exp(-3.9*rim);
+            rgb=mix(vec3(.021,.018,.027),c.rgb*(core*1.46+bloom*.83)+.023,handle)*cap;
+        }else if(id>14.5){
+            float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.04,.96)+2.)/3.)).r;
+            float border=trace(abs(a.y-.5)-.458,136.);
+            float marker=trace(abs(a.x-.5)-.425,85.);
+            vec3 color=mix(h,z,.38);
+            vec3 base=vec3(.005,.006,.011)+color*(.019+border*.53+marker*trace(a.y-.5,12.)*.81);
+            rgb=mix(base,vec3(1.52,1.46,1.38)+.15*z,ink);
+        }else if(id>13.5){
             vec3 n=normalize(cross(dFdx(q),dFdy(q)));
             float rim=pow(1.-abs(dot(view,n)),3.);
             rgb=c.rgb*(.19+.29*abs(n.y))+.014*rim*h;
@@ -290,10 +353,9 @@ fragment {
             vec2 lead=q.xz-materialParams.lead.xz;
             vec2 band=vec2(abs(q.x)-3.32,q.z-.28);
             float shadow=exp(-dot(lead,lead)*3.2)+exp(-dot(band,band)*2.54);
-            float radius=length(q.xz);
-            float grain=noise2(q.xz*vec2(16.,37.));
-            rgb=(h*(.067+.16*grain)+z*(.079+.29*trace(radius-5.97,24.)))*(1.-.85*shadow);
-            rgb+=h*.19*trace(fract(radius*1.01)-.5,28.);
+            vec2 amps=vec2(abs(q.x)-4.31,q.z+2.12);
+            shadow+=exp(-dot(amps,amps)*1.55);
+            rgb=danceFloor(q.xz)*(1.-.86*clamp(shadow,0.,1.));
         }else if(id>11.5){
             float chase=.5+.5*cos(a.x*8.-b*1.57);
             rgb=mix(h,z,.38+.16*a.y)*(.91+.78*a.y+.25*hit+.20*chase);
@@ -448,7 +510,7 @@ fragment {
                 rgb=varnish*(.84+.23*h+.19*hit)+(.074+.26*strip)*vec3(.34,.46,.58)*strip+.084*rim*z;
             }
         } else if(id>8.5) {
-            float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;
+            float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.04,.96)+a.z)/3.)).r;
             float rim=smoothstep(.964,.988,abs(a.y*2.-1.));
             float edge=pow(abs(a.x*2.-1.),4.);
             vec3 color=mix(h,z,.28+.44*edge);
@@ -470,7 +532,7 @@ fragment {
         } else {
             rgb*=.56+.58*sweep+e*h;
         }
-        if(ring && (id<.5 || (id>2.5 && id<4.5) || id>13.5)){
+        if(ring && (id<.5 || (id>2.5 && id<4.5) || (id>13.5 && id<14.5))){
             float fog=1.-exp(-length(q-materialParams.eye.xyz)*.0067);
             float height=exp(-abs(q.y-10.)*.087);
             float behind=smoothstep(10.,77.,length(q-materialParams.eye.xyz));

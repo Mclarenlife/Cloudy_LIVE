@@ -5,6 +5,12 @@ inline V radial(float angle, float radius, float height) {
 }
 constexpr float coneFoot = 6.1f, coneLip = 21.5f, coneLow = 9.4f, coneHigh = 32.f;
 constexpr int ringLamps = 32;
+// Keep the strip continuous over the structural joints. The middle of a
+// title/artist pair faces each of the four principal viewing directions.
+constexpr float crownHeight = 2.24f, crownTop = coneHigh + .48f;
+constexpr float crownBase = crownTop - crownHeight;
+constexpr float coneSlope = (coneLip - coneFoot) / (coneHigh - coneLow);
+inline float crownRadius(float y) { return coneLip + (y - coneHigh) * coneSlope + .065f; }
 inline V footLight(int i) { return radial(i * 2 * pi / ringLamps, 12.86f, .76f); }
 inline void Mesh::roundStage() {
     constexpr V up{0, 1, 0}, iron{.021f, .019f, .018f}, rail{.075f, .066f, .051f};
@@ -36,7 +42,8 @@ inline void Mesh::roundStage() {
         const float gap = .0085f;
         float start = a + (i % quarter == 0 ? gap : 0), end = b - ((i + 1) % quarter == 0 ? gap : 0);
         auto panel = [&](float t, float y) {
-            return radial(t, coneFoot + (coneLip - coneFoot) * y, coneLow + (coneHigh - coneLow) * y);
+            float height = coneLow + (crownBase - coneLow) * y;
+            return radial(t, coneFoot + (height - coneLow) * coneSlope, height);
         };
         for (int row = 0; row < 16; row++) {
             auto v = [&](float t, int j) {
@@ -50,8 +57,17 @@ inline void Mesh::roundStage() {
         if (i % quarter == 0)
             for (float sign : {-1.f, 1.f})
                 rod(panel(a + gap * sign, 0), panel(a + gap * sign, 1), .072f, iron, Rigging);
+        float u = float((i + quarter / 2) % quarter) / quarter;
+        auto lip = [&](float angle, float s, float y) {
+            V at = radial(angle, crownRadius(y), y);
+            return Vertex{at, F{iron, float(Crown)}, F{s, (crownTop - y) / crownHeight, 0, 0}};
+        };
+        float v = u + 1.f / quarter;
+        quad(lip(a, u, crownBase), lip(b, v, crownBase), lip(b, v, crownTop), lip(a, u, crownTop));
+        arc(crownRadius(crownTop), crownTop, .093f, iron);
         if (i % 8 == 0)
-            rod(panel(a, .999f), radial(a, 23.4f, 36), .051f, rail, Rigging);
+            rod(radial(a, crownRadius(crownTop) - .23f, crownTop), radial(a, 23.4f, 36), .051f, rail,
+                Rigging);
     }
     for (int i = 0; i < ringLamps; i++) {
         V p = footLight(i);

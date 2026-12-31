@@ -39,7 +39,9 @@ enum Surface {
     Canopy,
     Skirt,
     Disc,
-    Rigging
+    Rigging,
+    Crown,
+    LightStick
 };
 struct Mesh {
     std::vector<Vertex> vertices;
@@ -270,12 +272,28 @@ struct Mesh {
         auto v = [&](float x, float y) { return Vertex{p, F{rgb, float(Phone)}, {x, y, phase, sway}}; };
         quad(v(-1, -1), v(1, -1), v(1, 1), v(-1, 1));
     }
+    // The GPU swings the free end of the luminous tube. The handle shares
+    // the same animation seed and anchor as the raised hand.
+    void glowStick(V hand, float phase, float gain = 1.f) {
+        V light = mix(V{1, .64f, .31f}, V{.72f, .87f, 1}, phase) * gain;
+        auto v = [&](float x, float y) {
+            return Vertex{hand, F{light, float(LightStick)}, F{x, y, phase, 1}};
+        };
+        quad(v(-1, 0), v(1, 0), v(1, 1), v(-1, 1));
+    }
+    static V inward(V o) { return normalize(V{-o.x, 0, -o.z}); }
     // Tapered silhouettes. Store the rim factor per vertex so a passing light
     // catches hair, shoulders and raised hands without brightening the entire pit.
     void guest(V o, float height, float seed, bool close, bool circular = false) {
         float lean = .23f * (seed - .5f);
-        float yaw = std::atan2(o.x, o.z + (circular ? 0 : 23)) + .64f * (rnd() - .5f);
-        V across{cosf(yaw), 0, -sinf(yaw)}, front{-sinf(yaw), 0, -cosf(yaw)};
+        V front;
+        if (circular) {
+            front = inward(o);
+        } else {
+            float yaw = std::atan2(o.x, o.z + 23) + .64f * (rnd() - .5f);
+            front = {-sinf(yaw), 0, -cosf(yaw)};
+        }
+        V across{-front.z, 0, front.x};
         V up{0, 1, 0};
         float build = .83f + .31f * rnd(), hair = .79f + .49f * rnd();
         V tone = mix(V{.022f, .025f, .049f}, V{.061f, .03f, .018f}, rnd()) * (.29f + .42f * rnd());
@@ -283,7 +301,17 @@ struct Mesh {
             return o + across * (x + lean * y) + up * (height * y) + front * z;
         };
         V neck = point(0, .83f, 0), head = point(0, .925f, .02f);
-        bool recording = rnd() < (circular ? .19f : .46f);
+        bool recording = rnd() < (circular ? .135f : .46f);
+        bool waving = circular && !recording && seed < .55f;
+        float sideOfStick = seed < .275f ? -1.f : 1.f;
+        // A forward chin and a light cheek patch distinguish the face
+        // from the dark back of the head, even in a side-on crowd shot.
+        auto cheek = [&](float depth) {
+            V chin = point(0, .875f, depth), brow = point(0, .943f, depth + .016f);
+            V w = across * .068f * hair;
+            face(chin - w * .78f, chin + w * .78f, brow + w, brow - w, {.20f, .104f, .068f}, Person,
+                 {0, .76f, seed, 1});
+        };
         float reach = -.036f + .215f * rnd();
         if (!close) {
             // Distant figures still have shoulders, heads and an occasional raised arm.
@@ -295,9 +323,14 @@ struct Mesh {
             strip(point(0, .77f, 0), neck, .225f * build, .08f, .7f);
             strip(neck, head, .08f, .115f * hair, .25f);
             strip(head, point(0, 1, .012f), .115f * hair, .072f, .86f);
-            if (recording || seed < .3f) {
-                V hand = point(.19f, 1 + reach, .13f);
-                strip(point(.17f, .75f, 0), hand, .064f, .044f, .6f);
+            if (circular)
+                cheek(.041f);
+            if (recording || waving || seed < .3f) {
+                float side = waving ? sideOfStick : 1.f;
+                V hand = point(side * .19f, 1 + reach, circular ? .24f : .13f);
+                strip(point(side * .17f, .75f, 0), hand, .064f, .044f, .6f);
+                if (waving)
+                    glowStick(hand, seed);
                 if (recording)
                     phone(hand + up * .06f, seed, 1, .44f + 1.36f * rnd());
             }
@@ -322,10 +355,16 @@ struct Mesh {
         band(neck, head, .071f, .126f * hair, .98f, .34f, tone * .64f);
         band(head, point(0, .988f, 0), .126f * hair, .086f * hair, 1, .61f, tone * .49f);
         band(point(0, .988f, 0), point(0, 1.011f, 0), .086f * hair, 0, 1, 1, tone * .54f);
+        if (circular) {
+            cheek(.147f * hair);
+            V nose = point(0, .898f, .15f * hair);
+            rod(nose, nose + front * .036f, .023f, {.23f, .119f, .079f}, Person, {0, .84f, seed, 1}, 4);
+        }
         bool pair = rnd() < .25f;
         float handX = pair ? .01f : .17f;
         for (float side : {-1.f, 1.f}) {
-            bool raised = recording ? (side > 0 || pair) : rnd() > .61f;
+            bool holds = waving && side == sideOfStick;
+            bool raised = holds || (recording ? (side > 0 || pair) : rnd() > .61f);
             V start = point(side * .19f, .76f, 0);
             V elbow = point(side * (.27f + .09f * rnd()), raised ? .86f : .6f, .09f);
             V hand = point(recording ? handX + .049f * side : side * (.16f + .19f * rnd()),
@@ -334,7 +373,9 @@ struct Mesh {
             rod(start, elbow, .061f, tone, Person, data, 4);
             rod(elbow, hand, .046f, tone * 1.4f, Person, data, 4);
             rod(hand, hand + up * .094f, .048f, tone * 1.8f, Person, data, 4);
-            if (raised && !recording) {
+            if (holds)
+                glowStick(hand + up * .046f, seed);
+            else if (raised && !recording) {
                 for (float dx : {-.026f, .026f})
                     rod(hand + up * .066f, hand + up * .175f + across * dx, .013f, tone * 1.8f, Person,
                         data, 3);
@@ -374,7 +415,11 @@ struct Mesh {
                     if (j % 32 < 2 || rnd() < (circular ? .77f : .39f))
                         continue;
                     float t = 2 * pi * (j + rnd() * .57f) / 800;
-                    phone(pos(t, row) + V{0, .54f + rnd() * .4f, 0}, rnd(), 0, .23f + 1.26f * rnd());
+                    if (circular) {
+                        // Seated silhouettes on the three tiers look at the same centre.
+                        guest(pos(t, row), 1.06f + .21f * rnd(), rnd(), false, true);
+                    } else
+                        phone(pos(t, row) + V{0, .54f + rnd() * .4f, 0}, rnd(), 0, .23f + 1.26f * rnd());
                 }
         }
         for (int i = 0; i < 4300; i++) {
