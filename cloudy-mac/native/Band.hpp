@@ -23,7 +23,7 @@ inline void backlineLetter(Mesh &mesh, int label, float from, float to, float to
 
 // Built once into the arena. The fourth vertex channel stores a local
 // performance phase; xy/z identify the gesture and its elbow pivot.
-inline void Mesh::band() {
+inline void Mesh::band(bool circular) {
     const V ink{.014f, .013f, .024f}, leather{.044f, .046f, .074f}, chrome{.64f, .69f, .77f},
         brass{1.22f, .64f, .16f}, skin{.31f, .156f, .095f}, ivory{.88f, .81f, .68f};
     const V Y{0, 1, 0}, Z{0, 0, 1};
@@ -44,16 +44,20 @@ inline void Mesh::band() {
         for (float y : {.065f, h - .065f})
             box(o - Y * y + Z * depth * .5f, {w, .036f, .047f}, trim, Ribbon);
     };
-    riser({0, 3.43f, -34.5f}, 5.4f, 1.64f, 4.3f);
-    // Unbroken ramp onto the runway for the lead singer.
-    face({-2.39f, 1.81f, -28.6f}, {2.39f, 1.81f, -28.6f}, {2.39f, 1.65f, -26.3f},
-         {-2.39f, 1.65f, -26.3f}, steel, Deck);
+    if (!circular) {
+        riser({0, 3.43f, -34.5f}, 5.4f, 1.64f, 4.3f);
+        // Unbroken ramp onto the runway for the lead singer.
+        face({-2.39f, 1.81f, -28.6f}, {2.39f, 1.81f, -28.6f}, {2.39f, 1.65f, -26.3f},
+             {-2.39f, 1.65f, -26.3f}, steel, Deck);
+    } else
+        riser({0, 4.55f, -2.62f}, 4.55f, .56f, 3.25f);
     for (float d : {-1.f, 1.f}) {
-        riser({d * 6.45f, 2.12f, -30.3f}, 3.65f, .33f, 2.75f);
+        if (!circular)
+            riser({d * 6.45f, 2.12f, -30.3f}, 3.65f, .33f, 2.75f);
         const bool bass = d < 0;
 
         // Left DB 751 / DB 410, right JCM800 / slanted 1960A.
-        V base{8.32f * d, 1.8f, -32.45f};
+        V base = circular ? V{4.31f * d, 4.f, -2.12f} : V{8.32f * d, 1.8f, -32.45f};
         float w = bass ? 1.45f : 1.72f, h = bass ? 1.42f : 1.73f;
         auto unit = [&](float x, float y, float z, float width, float height, float depth, V color) {
             box(base + V{x, y, z}, {width, height, depth}, color, Musician);
@@ -114,7 +118,7 @@ inline void Mesh::band() {
     const V mapleStick{.99f, .551f, .199f};
     // The drummer stays on the riser. Both standing players are posed
     // together with their instruments in Performance.
-    V kit{0, 3.43f, -35.21f};
+    V kit = circular ? V{0, 4.55f, -3.4f} : V{0, 3.43f, -35.21f};
     {
         const V X{1, 0, 0}, cloth{.17f, .038f, .026f};
         V hip = kit + Y * .82f, shoulder = hip + Y * .77f + Z * .09f;

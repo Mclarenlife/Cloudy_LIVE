@@ -155,6 +155,49 @@ int main() {
         for (const auto &v : posed.vertices)
             assert(std::isfinite(v.point.x + v.point.y + v.point.z));
     }
+    Mesh arena;
+    arena.roundStage();
+    int panels = 0;
+    for (const auto &v : arena.vertices) {
+        assert(v.color.w != float(Screen) && v.color.w != float(Chrome) && v.color.w != float(Deck));
+        if (v.color.w != float(Canopy))
+            continue;
+        ++panels;
+        float r = hypotf(v.point.x, v.point.z);
+        assert(std::abs(r - (coneFoot + (coneLip - coneFoot) * v.data.y)) < .001f);
+        assert(v.data.x >= 0 && v.data.x <= 1 && v.data.y >= 0 && v.data.y <= 1);
+    }
+    assert(panels == 192 * 16 * 4);
+    Frame round{};
+    round.circular = 1;
+    round.motion = 2;
+    round.intensity = round.drive = round.stride = round.density = round.fixture = 1;
+    round.burstAge = .4f;
+    round.burstStrength = 1;
+    for (int camera = 0; camera <= 15; camera++) {
+        round.camera = camera;
+        round.time = camera * 2.42f;
+        round.beat = camera * 5.18f;
+        round.distance = camera * 2.37f;
+        round.roof = camera % 2;
+        round.keys = camera % 3 == 0;
+        V p = leadPosition(round);
+        assert(hypotf(p.x, p.z) <= 5.01f && p.y == 4);
+        Performance act(round);
+        assert(act.indices == bind.indices);
+        Shot angle(round);
+        assert(length(angle.eye - angle.aim) > 2);
+        Mesh rig;
+        direct(rig, round, angle);
+        assert(rig.vertices.size() <= maxAirQuads * 4);
+        int fire = 0, roof = 0;
+        for (const auto &v : rig.vertices) {
+            assert(std::isfinite(v.point.x + v.point.y + v.point.z));
+            fire += v.color.w == 5;
+            roof += v.color.w == 4;
+        }
+        assert(fire == 16 * 4 && roof == 16 * 4 * round.roof);
+    }
     Mesh sculpture;
     sculpture.statue();
     std::set<float> finishes;

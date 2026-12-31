@@ -35,7 +35,11 @@ enum Surface {
     Detail,
     LyricPanel,
     Banner,
-    Musician
+    Musician,
+    Canopy,
+    Skirt,
+    Disc,
+    Rigging
 };
 struct Mesh {
     std::vector<Vertex> vertices;
@@ -84,7 +88,8 @@ struct Mesh {
         }
     }
     void statue();
-    void band();
+    void band(bool circular = false);
+    void roundStage();
     // A single uninterrupted LED surface in a recessed frame. The right
     // display selects the lower half of the shared text texture.
     void panel(V center, float width, float height, float tilt, int side) {
@@ -267,9 +272,9 @@ struct Mesh {
     }
     // Tapered silhouettes. Store the rim factor per vertex so a passing light
     // catches hair, shoulders and raised hands without brightening the entire pit.
-    void guest(V o, float height, float seed, bool close) {
+    void guest(V o, float height, float seed, bool close, bool circular = false) {
         float lean = .23f * (seed - .5f);
-        float yaw = std::atan2(o.x, o.z + 23) + .64f * (rnd() - .5f);
+        float yaw = std::atan2(o.x, o.z + (circular ? 0 : 23)) + .64f * (rnd() - .5f);
         V across{cosf(yaw), 0, -sinf(yaw)}, front{-sinf(yaw), 0, -cosf(yaw)};
         V up{0, 1, 0};
         float build = .83f + .31f * rnd(), hair = .79f + .49f * rnd();
@@ -278,7 +283,7 @@ struct Mesh {
             return o + across * (x + lean * y) + up * (height * y) + front * z;
         };
         V neck = point(0, .83f, 0), head = point(0, .925f, .02f);
-        bool recording = rnd() < .46f;
+        bool recording = rnd() < (circular ? .19f : .46f);
         float reach = -.036f + .215f * rnd();
         if (!close) {
             // Distant figures still have shoulders, heads and an occasional raised arm.
@@ -338,7 +343,7 @@ struct Mesh {
         if (recording)
             phone(point(handX, 1 + reach, .21f) + up * .09f, seed, 1, .73f + 1.29f * rnd());
     }
-    void stadium() {
+    void stadium(bool circular = false) {
         box({0, -.27f, 0}, {220, .42f, 250}, night * .14f);
         for (int deck = 0; deck < 3; deck++) {
             auto pos = [deck](float t, float row) {
@@ -366,7 +371,7 @@ struct Mesh {
             }
             for (int row = 0; row < 16; row++)
                 for (int j = 0; j < 800; j++) {
-                    if (j % 32 < 2 || rnd() < .39f)
+                    if (j % 32 < 2 || rnd() < (circular ? .77f : .39f))
                         continue;
                     float t = 2 * pi * (j + rnd() * .57f) / 800;
                     phone(pos(t, row) + V{0, .54f + rnd() * .4f, 0}, rnd(), 0, .23f + 1.26f * rnd());
@@ -375,6 +380,25 @@ struct Mesh {
         for (int i = 0; i < 4300; i++) {
             float t = rnd() * pi * 2;
             phone({94 * cosf(t), 27 + rnd() * 92, 94 * sinf(t)}, rnd(), 0, .04f + .28f * rnd());
+        }
+        if (circular) {
+            // Stagger the standing pit in concentric rows with eight radial aisles.
+            for (int row = 0; row < 61; row++) {
+                float r = 13.8f + row * .79f;
+                int n = int(2 * pi * r / .73f);
+                for (int j = 0; j < n; j++) {
+                    float a = 2 * pi * (j + rnd() * .71f) / n;
+                    if ((row > 9 && fabsf(sinf(4 * a + .83f)) * r < 3.2f) || rnd() < .041f)
+                        continue;
+                    float radius = r + .54f * rnd();
+                    V o{radius * sinf(a), 0, radius * cosf(a)};
+                    if (o.x * o.x / 2560 + o.z * o.z / 4050 > 1)
+                        continue;
+                    bool near = row < 4 || (o.z > 28 && o.z < 42 && fabsf(o.x) < 17 && row % 4 == 0);
+                    guest(o, 1.56f + .39f * rnd(), rnd(), near, true);
+                }
+            }
+            return;
         }
         for (int row = 0; row < 111; row++)
             for (int j = -55; j <= 55; j++) {
@@ -397,3 +421,4 @@ struct Mesh {
 #include "Sculpture.hpp"
 
 #include "Band.hpp"
+#include "RoundStage.hpp"

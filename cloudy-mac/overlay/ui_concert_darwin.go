@@ -16,6 +16,7 @@ import (
 )
 
 type concertPreferences struct {
+	Scene          int
 	Camera         int
 	Singer         int
 	Palette        int
@@ -308,10 +309,11 @@ func (a *app) concertMenu() {
 		}
 		a.menuBelow(b, false, [][]menuAction{{
 			a.concertPlanMenu(),
+			choose("场景", &pref.Scene, 0, "延伸舞台", "环形舞台"),
 			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台", "横移跟拍", "看台俯冲", "沿台推进", "侧翼弧线", "乐队近景", "贝斯近景", "吉他近景", "主唱／键盘跟拍", "鼓手近景"),
 			choose("主唱", &pref.Singer, 0, "自动", "中央站定", "无歌词也走动", "键盘手"),
 			choose("配色", &pref.Palette, 0, "跟随封面", "熔金", "冰蓝", "紫罗兰", "按音频选色"),
-			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "潮汐", "日冕", "声浪", "云海", "光廊", "星轨", "余烬"),
+			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "潮汐", "日冕", "声浪", "激光琴弦", "光廊", "灯墙矩阵", "交叉光翼", "金色光幕"),
 			choose("灯阵", &pref.Lights, 0, "跟随音乐", "垂直光幕", "平行扫光", "交叉矩阵", "收束天幕", "全场扇形", "螺旋追光"),
 			choose("画质", &pref.Quality, -1, "节能", "标准", "精细"),
 		}, {

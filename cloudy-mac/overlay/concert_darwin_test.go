@@ -30,6 +30,9 @@ func TestConcertControls(t *testing.T) {
 			}
 			tt.Click("现场设置")
 			settle()
+			if _, ok := tt.Find("场景"); !ok {
+				t.Fatal("missing stage selector")
+			}
 			if _, ok := tt.Find("减弱闪光"); !ok {
 				t.Fatalf("missing lighting menu at %v dark=%v", size, dark)
 			}
@@ -140,5 +143,20 @@ func TestConcertThumbnail(t *testing.T) {
 	p := concertThumbnail(img)
 	if len(p) != concertCoverSize*concertCoverSize*4 || p[0] != 184 || p[len(p)-1] != 255 {
 		t.Fatal("crop or channel order")
+	}
+}
+
+func TestConcertSceneSwitch(t *testing.T) {
+	var d conductor
+	pref := concertPreferences{Camera: 1, Screen: 11}
+	first := d.frame(10*time.Second, pref, 2)
+	pref.Scene = 1
+	ring := d.frame(10*time.Second, pref, 2)
+	if first[50] != 0 || ring[50] != 1 || ring[20] != 11 {
+		t.Fatal("stage choice")
+	}
+	ring[50] = 0
+	if first != ring {
+		t.Fatal("stage change altered timing, camera or colors")
 	}
 }

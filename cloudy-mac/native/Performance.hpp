@@ -41,7 +41,17 @@ inline const Runway &runway() {
     static const Runway path;
     return path;
 }
+// The inner stage is shared with the drum and backline risers. Follow
+// the front arc, turning at each end, without stepping into the instruments.
+inline V walkAt(const Frame &f, float distance) {
+    if (!f.circular)
+        return runway().at(distance);
+    float angle = 1.09f * sinf(distance / 5.45f);
+    return radial(angle, 5.f, 4.f);
+}
 inline V leadPosition(const Frame &f) {
+    if (f.circular)
+        return f.keys > 0 || f.distance <= 0 ? V{0, 4.f, 1.64f} : walkAt(f, f.distance);
     if (f.keys > 0)
         return {0, 1.8f, -30.1f};
     return f.distance > 0 ? runway().at(f.distance) : V{0, 1.749f, -27.7f};
@@ -309,14 +319,19 @@ struct Performance : Mesh {
         const bool keys = f.keys > 0, vocal = !keys && f.distance > 0;
         float stride = vocal ? f.stride : 0, run = f.run * stride, offer = vocal ? f.invite : 0;
         V base = leadPosition(f);
-        V path = runway().at(f.distance + .42f) - runway().at(f.distance - .42f);
+        V path = walkAt(f, f.distance + .42f) - walkAt(f, f.distance - .42f);
         // Turn towards the audience while planting both feet. Keep the
         // return-leg yaw on one side of pi through a stop.
         float angle = atan2f(path.x, path.z);
-        if (path.z < 0 && base.x < 0 && angle > 0)
+        if (!f.circular && path.z < 0 && base.x < 0 && angle > 0)
             angle -= 2 * pi;
         float groove = f.motion == 2 ? (1 - stride) * (.54f + .46f * f.drive) : 0;
         float facing = keys ? 0 : angle * stride + .33f * groove * sinf(f.beat * .49f);
+        if (f.circular && vocal) {
+            float tangent = cosf(f.distance / 5.45f);
+            facing = atan2f(base.x, base.z) + stride * 1.26f * tanhf(3 * tangent) +
+                     .21f * groove * sinf(f.beat * .49f);
+        }
         V front{sinf(facing), 0, cosf(facing)}, side = cross(Y, front);
         float phase = f.cycles * 2 * pi, sway = stride * sinf(phase);
         float bounce = stride * (.034f + .045f * run) * cosf(phase * 2);
@@ -332,10 +347,10 @@ struct Performance : Mesh {
             float swing = std::clamp((t - stance) / (1 - stance), 0.f, 1.f);
             float lift = sinf(pi * swing);
             float step = (stance * .5f - t + swing * swing * (3 - 2 * swing)) * (1.82f + .96f * run);
-            V foot = mix(base + side * d * .127f + front * (d * .13f), runway().at(f.distance + step),
-                         stride);
+            V foot =
+                mix(base + side * d * .127f + front * (d * .13f), walkAt(f, f.distance + step), stride);
             foot += side * (.122f * d) + Y * (.087f + stride * (.165f + .245f * run) * lift);
-            if (!vocal && !keys)
+            if (!vocal && !keys && !f.circular)
                 foot.y -= d * .009f;
             V hip = hips + side * (.123f * d);
             V knee = bend(hip, foot, front + side * (d * .052f), .59f, .588f);
@@ -415,8 +430,15 @@ struct Performance : Mesh {
     explicit Performance(const Frame &f) {
         vertices.reserve(65000);
         indices.reserve(98000);
-        strings(f, true);
-        strings(f, false);
+        for (bool bass : {true, false}) {
+            size_t first = vertices.size();
+            strings(f, bass);
+            if (f.circular) {
+                V shift{(bass ? 1.f : -1.f) * 3.13f, 1.88f, 30.58f};
+                for (size_t j = first; j < vertices.size(); j++)
+                    vertices[j].point += shift;
+            }
+        }
         // A common index buffer is shared across track changes. Pad the
         // smaller lead mesh with degenerate quads, never a second performer.
         static const size_t leadSize = []() {

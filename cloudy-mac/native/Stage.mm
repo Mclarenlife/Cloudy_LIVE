@@ -242,25 +242,17 @@ struct Concert {
                                                       [](void *data, size_t, void *) { free(data); }));
     }
 
-    Concert(CAMetalLayer *layer, NSData *solid, NSData *haze) {
-        engine = Engine::create(Engine::Backend::METAL);
-        auto &e = *engine;
-        chain = e.createSwapChain((__bridge void *)layer, 0);
-        renderer = e.createRenderer();
-        Renderer::ClearOptions clear;
-        clear.clear = true;
-        clear.clearColor = {.002f, .003f, .009f, 1};
-        renderer->setClearOptions(clear);
-        scene = e.createScene();
-        cameraID = utils::EntityManager::get().create();
-        camera = e.createCamera(cameraID);
-        view = e.createView();
-        view->setScene(scene);
-        view->setCamera(camera);
-        view->setAntiAliasing(View::AntiAliasing::FXAA);
+    bool circular = false;
+    // Only the selected building occupies GPU memory. Keep the player,
+    // material instance, lyric atlas and playback clock across a change.
+    void setLayout(bool ring, NSData *solid) {
         Mesh bowl;
-        bowl.stage();
-        bowl.stadium();
+        if (ring)
+            bowl.roundStage();
+        else
+            bowl.stage();
+        bowl.stadium(ring);
+        size_t letters = bowl.vertices.size();
         // Typeset the backline names once, using local macOS fonts.
         constexpr int bw = 256, bh = 80;
         std::vector<uint8_t> pixels(bw * bh * 2);
@@ -309,7 +301,36 @@ struct Concert {
                 }
             }
         }
-        stage.init(e, scene, solid, bowl);
+        if (ring)
+            for (size_t i = letters; i < bowl.vertices.size(); i++) {
+                V &p = bowl.vertices[i].point;
+                p += V{p.x < 0 ? 4.01f : -4.01f, 2.2f, 30.33f};
+            }
+        auto *material = stage.material;
+        if (material) {
+            scene->remove(stage.entity);
+            stage.clear(*engine, true);
+        }
+        stage.init(*engine, scene, solid, bowl, material);
+        circular = ring;
+    }
+    Concert(CAMetalLayer *layer, NSData *solid, NSData *haze, bool ring) {
+        engine = Engine::create(Engine::Backend::METAL);
+        auto &e = *engine;
+        chain = e.createSwapChain((__bridge void *)layer, 0);
+        renderer = e.createRenderer();
+        Renderer::ClearOptions clear;
+        clear.clear = true;
+        clear.clearColor = {.002f, .003f, .009f, 1};
+        renderer->setClearOptions(clear);
+        scene = e.createScene();
+        cameraID = utils::EntityManager::get().create();
+        camera = e.createCamera(cameraID);
+        view = e.createView();
+        view->setScene(scene);
+        view->setCamera(camera);
+        view->setAntiAliasing(View::AntiAliasing::FXAA);
+        setLayout(ring, solid);
         Performance initial(Frame{});
         players.init(e, scene, nil, initial, stage.material);
         text = Texture::Builder()
@@ -344,23 +365,25 @@ struct Concert {
                                                artistHeight * .5f, titleHeight * .5f});
     }
     void draw(Frame f, uint32_t w, uint32_t h) {
+        if (circular != (f.circular > 0))
+            setLayout(f.circular > 0, nil);
         if (!renderer->beginFrame(chain))
             return;
         Shot shot(f);
         view->setViewport({0, 0, w, h});
         BloomOptions glow;
         glow.enabled = true;
-        glow.strength = .154f;
+        glow.strength = circular ? .217f : .154f;
         glow.levels = f.quality == 0 ? 4 : 6;
         glow.resolution = f.quality == 0 ? 192 : 360;
         view->setBloomOptions(glow);
         float aspect = float(w) / h;
         float fov = shot.fov + std::max(0.f, 1.42f - aspect) * 23.f;
-        if (f.camera == 10)
+        if (!circular && f.camera == 10)
             fov = std::max(fov, 360.f / pi * atanf(10.55f / ((shot.eye.z + 29.5f) * aspect)));
         if (f.camera == 11 || f.camera == 12)
             fov = std::max(fov, 360.f / pi * atanf(2.54f / (5.5f * aspect)));
-        if (f.camera == 15) {
+        if (!circular && f.camera == 15) {
             float span = 47.f + .5f * fabsf(shot.eye.x);
             fov = std::max(fov, 360.f / pi * atanf(span / ((shot.eye.z + 30.f) * aspect)));
         }
@@ -368,11 +391,12 @@ struct Concert {
         camera->lookAt(shot.eye, shot.aim);
         F pulse{f.time, f.kick, f.power, f.beat};
         stage.params()->setParameter("pulse", pulse);
-        stage.params()->setParameter("lead", F{leadPosition(f), 0});
+        stage.params()->setParameter("lead",
+                                     F{leadPosition(f), circular ? (f.screen > 0 ? 2.f : 1.f) : 0.f});
         stage.params()->setParameter("bands", F{f.low, f.mid, f.high, f.lift});
         stage.params()->setParameter("hue", F{shot.hue, f.drive});
         stage.params()->setParameter("accent", F{shot.accent, f.spark});
-        float screen = f.screen > 0 && f.screen <= 10 ? f.screen - 1 : -1;
+        float screen = f.screen > 0 && f.screen <= 11 ? f.screen - 1 : -1;
         stage.params()->setParameter("show", F{screen < 0 ? f.wallFrom : screen,
                                                screen < 0 ? f.wallTo : screen, f.wallMix, f.soft});
         stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
@@ -382,7 +406,7 @@ struct Concert {
             pools[i] = poolAt(f, i);
         stage.params()->setParameter("pools", pools, roofPairs);
         air.params()->setParameter("pulse", pulse);
-        air.params()->setParameter("eye", F{shot.eye, float(lastLeft.length > 0)});
+        air.params()->setParameter("eye", F{shot.eye, circular ? -1.f : float(lastLeft.length > 0)});
         Performance band(f);
         players.vb->setBufferAt(*engine, 0, buffer(band.vertices));
         Mesh beams;
@@ -457,7 +481,8 @@ struct Concert {
     if (!CGSizeEqualToSize(surface.drawableSize, pixels))
         surface.drawableSize = pixels;
     if (!concert)
-        concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
+        concert =
+            std::make_unique<live::Concert>(surface, self.solid, self.haze, frameData.circular > 0);
     concert->updateCover(self.coverPixels);
     concert->updateBanner(self.songTitle ?: @"", self.artist ?: @"");
     concert->updateLabel(self.line ?: @"", self.rightLine ?: @"");
@@ -508,7 +533,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 50 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 51 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

@@ -59,7 +59,13 @@ fragment {
         vec3 q=variable_space.xyz;
         float f;
         vec3 color=variable_paint.rgb;
-        if(mode>4.5){
+        if(mode>5.5){
+            // Low-frequency haze from the upper lip of the arena screen.
+            float halo=max(0.,1.-dot(a.xy,a.xy));
+            vec3 uv=q*.114+vec3(.046*t,-.19*t,a.z);
+            float n=.71*mist(uv)+.29*mist(uv*2.3+t*.12);
+            f=halo*halo*(.26+.58*n*n);
+        } else if(mode>4.5){
             float height=a.y;
             vec3 uv=vec3(a.x*2.,height*4.-a.w*7.,a.z);
             float n=mist(uv)*.56+.30*mist(uv*2.7)+.14*mist(uv*6.9);
@@ -98,6 +104,7 @@ fragment {
             f=border*border*wisps*(.23+wisps*.59);
         }
         vec3 ray=q-materialParams.eye.xyz;
+        if(materialParams.eye.w>=0.){
         float mask=max(shield(ray,-1.),shield(ray,1.));
         if(ray.z<-.001 && q.z>=-39.5){
             float halfH=materialParams.extent.w;
@@ -106,6 +113,7 @@ fragment {
             mask=max(mask,title);
         }
         f*=1.-(mode>3.5?.66:.87)*mask;
+        }
         material.baseColor=vec4(f*color,1.);
     }
 }

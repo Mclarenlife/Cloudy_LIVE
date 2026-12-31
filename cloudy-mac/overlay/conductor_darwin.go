@@ -9,7 +9,7 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [50]float32
+type concertFrame = [51]float32
 
 // These two channels follow the six cover components.
 const (
@@ -269,6 +269,9 @@ func (d *conductor) frame(pos time.Duration, pref concertPreferences, motion int
 	}
 	frame := concertFrame{t, kick, energy, beat, lo, mid, hi, lift, float32(camera), float32(pref.Quality + 1), float32(motion), float32(pref.Palette),
 		float32(cue), float32(previous), blend, drive, spark, width, age, d.seed, float32(pref.Screen), float32(pref.Lights), soft, d.fixture}
+	if pref.Scene == 1 {
+		frame[50] = 1
+	}
 	frame[roofChannel], frame[densityChannel] = d.roof, d.density
 	if motion == 2 {
 		frame[32], frame[33], frame[34] = float32(d.oldWall), float32(d.wall), clamp01(float32(d.beat-d.wallBeat)/4)

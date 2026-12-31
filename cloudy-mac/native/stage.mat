@@ -164,36 +164,35 @@ fragment {
             return h*(heat+.16*noise2(q*8.+t*.12)+.44*exp(-rad*2.))+
                    z*(arc*(1.37+1.24*shard)+3.*exp(-rad*8.));
         }
+        if(look>9.5) return vec3(2.36,1.25,.006)*(.89+.18*bands.x);
         if(look>8.5){
-            // Wind-blown sparks lifting out of a bed of slow rolling smoke.
-            float y=q.y+.5;
-            vec2 w=vec2(q.x*3.+sin(y*5.-t*.54)*.23,y*3.-t*.36);
-            float smoke=noise2(w+noise2(w*2.7))+.34*noise2(6.*w);
-            vec3 fire=h*(.019+smoke*smoke*exp(-y*3.4)*(1.23+drive));
-            for(int j=0;j<4;j++){
-                float layer=float(j);
-                vec2 v=(q+vec2(.036*sin(4.*y+t*.65+layer),-t*(.081+layer*.047)))*vec2(11.+layer*9.,5.+layer*4.);
-                vec2 tile=floor(v);
-                float seed=hash2(tile);
-                vec2 delta=fract(v)-.5;
-                delta.x+=.21*sin(seed*45.+b*.38);
-                float fleck=length(vec2(delta.x+delta.y*.18,delta.y*.25));
-                fire+=mix(h,z,seed)*step(.54,seed)*(trace(fleck,19.)+2.8*trace(fleck,54.))*(1.4-y+.34*bands.z);
-            }
-            return fire;
+            // Two banks of long staggered chevrons. Open on the kick,
+            // close on the snare, keeping a black channel between the wings.
+            float x=abs(q.x),y=abs(q.y+.022);
+            float sweep=x-.35*y-.073*p.y+.024*materialParams.accent.w;
+            float spread=.14+.13*bands.x+.065*sin(b*.79);
+            float lane=sweep*9.;
+            float rib=fract(lane)-.5;
+            float cut=smoothstep(-.012,.012,sweep-.061)*smoothstep(-.02,.02,x*spread*2.3+.047-y);
+            float chase=.5+.5*cos(floor(lane)*.97-b*1.57);
+            float edge=trace(rib,17.)+trace(rib+.23,67.);
+            vec3 wing=mix(h,z,chase)*cut*(.13+edge*2.8+chase*.64);
+            float diagonal=trace(y-.047-x*spread*2.3,120.);
+            return wing+z*diagonal*(.63+.82*drive)+h*(.38*trace(q.y,14.)+.026);
         }
         if(look>7.5){
-            // Long exposure over a low, broken mountain silhouette.
-            vec2 v=q-vec2(-.37,.136);
-            float rad=length(v),theta=atan(v.y,v.x+.00001);
-            float band=floor(rad*129.);
-            float seed=hash2(vec2(band,7.));
-            float trail=pow(.5+.5*cos(theta*(2.+floor(seed*4.))+seed*221.-t*.22),5.);
-            float line=trace(fract(rad*129.)-.5,8.);
-            float hill=noise2(vec2(q.x*5.+t*.012,13.))*.19+.044*noise2(q*39.);
-            if(q.y<-.38+hill)return h*.033;
-            return h*(.055+.34*trace(q.y+.29,6.)+.35*trace(rad,4.))+
-                mix(z,h,seed)*line*trail*(1.1+bands.z)*smoothstep(.05,.21,rad)+vec3(stars*.38);
+            // Deep-set blinder wall. A moving chase and paired columns
+            // respond to bass and backbeat independently.
+            vec2 tile=q*vec2(14.);
+            vec2 cell=floor(tile)+.5;
+            float lens=length(fract(tile)-.5);
+            float chase=cos(.85*abs(cell.x)+.58*cell.y-b*.785);
+            float gate=smoothstep(.54,.98,chase+.27*bands.x);
+            float bar=step(.0,cos(cell.x*1.57))*materialParams.accent.w;
+            float power=.057+gate*(.73+drive)+p.y*.53+bar*.86;
+            vec3 lamp=mix(h,z,gate);
+            return lamp*(power*(.61*trace(lens-.264,38.)+1.73*exp(-lens*lens*15.)+
+                .17*exp(-lens*lens*3.)))+vec3(.015)*trace(lens-.35,47.);
         }
         if(look>6.5){
             // Rectangular portals receding to a single vanishing point.
@@ -208,20 +207,17 @@ fragment {
                      (strips*(1.24+drive)*smoothstep(.045,.21,dist)+rail*.61)+z*1.18*trace(length(v),22.);
         }
         if(look>5.5){
-            // Backlit clouds, drifting at different depths above the ridges.
-            vec2 v=q*vec2(2.6,4.8)-vec2(.063*t,.0);
-            float clouds=noise2(v)+.49*noise2(v*2.3+t*.024)+.25*noise2(v*5.2);
-            float sun=length(q-vec2(.33,.057));
-            vec3 sky=h*(.068+.43*clouds+.38*trace(q.y,8.))+
-                z*(1.47*trace(sun,4.)+1.7*(1.-smoothstep(.094,.098,sun)))*smoothstep(.15,1.,1.48-clouds*.63);
-            for(int i=0;i<4;i++){
-                float k=float(i);
-                float x=q.x*(3.4+k)+k*19.+t*(.008+.006*k);
-                float ridge=noise2(vec2(x,k))*.211+.067*noise2(vec2(x*4.,k))+.026*noise2(vec2(x*17.,k));
-                float d=q.y+.187+.104*k-ridge;
-                sky=mix(h*(.39-.106*k)+z*.139*trace(d,15.),sky,smoothstep(-.02,.002,d));
-            }
-            return sky;
+            // A bank of bowed laser strings with independent treble sweeps.
+            float x=q.x+.11*sin(q.y*5.+b*.41)+.13*sin(b*.31)*q.y;
+            float phase=x*18.;
+            float key=floor(phase)+.5;
+            float sweep=.5+.5*cos(key*.47-b*.785);
+            float y=q.y+.28*sin(key*.32-b*.41);
+            float ray=trace(fract(phase)-.5,26.);
+            float gate=.13+smoothstep(.22,.91,sweep);
+            float bloom=trace(y,12.);
+            return mix(h,z,sweep)*gate*(ray*(1.38+bloom*5.+bands.z)+.45*bloom
+                    +.24*trace(fract(phase)-.5,4.))+h*.033;
         }
         // Fine flowing light ribbons, modulated independently by three bands.
         vec3 col=h*.015;
@@ -285,7 +281,51 @@ fragment {
         float id=c.a;
         vec3 view=normalize(materialParams.eye.xyz-q);
         float sweep=pow(.5+.5*cos(.24*q.x+.091*q.z-2.7*sin(b*.71)),15.);
-        if (id>.5 && id<1.5) {
+        bool ring=materialParams.lead.w>.5;
+        if(id>13.5){
+            vec3 n=normalize(cross(dFdx(q),dFdy(q)));
+            float rim=pow(1.-abs(dot(view,n)),3.);
+            rgb=c.rgb*(.19+.29*abs(n.y))+.014*rim*h;
+        }else if(id>12.5){
+            vec2 lead=q.xz-materialParams.lead.xz;
+            vec2 band=vec2(abs(q.x)-3.32,q.z-.28);
+            float shadow=exp(-dot(lead,lead)*3.2)+exp(-dot(band,band)*2.54);
+            float radius=length(q.xz);
+            float grain=noise2(q.xz*vec2(16.,37.));
+            rgb=(h*(.067+.16*grain)+z*(.079+.29*trace(radius-5.97,24.)))*(1.-.85*shadow);
+            rgb+=h*.19*trace(fract(radius*1.01)-.5,28.);
+        }else if(id>11.5){
+            float chase=.5+.5*cos(a.x*8.-b*1.57);
+            rgb=mix(h,z,.38+.16*a.y)*(.91+.78*a.y+.25*hit+.20*chase);
+            rgb*=.92+.08*smoothstep(.003,.02,abs(fract(a.x*7.64)-.5));
+        }else if(id>10.5){
+            // Project each quarter of the 360-degree wall in angular space.
+            // Automatic looks are printed into the wash. A manual look
+            // uses the whole dynamic range of the individual video feed.
+            vec2 local=vec2((a.x-.5)*1.81,a.y-.11);
+            vec3 video=displayAt(local);
+            float pulse=.5+.5*cos(a.w*4.-b*.79);
+            float intensity=2.12+.49*a.y+.37*hit+.24*pulse;
+            vec3 wash=mix(h,z,.18+.22*a.y)*intensity;
+            rgb=materialParams.lead.w>1.5 ? video : wash*(.87-.34*e)+video*(.13+.47*e);
+            rgb*=1.-.04*step(.89,fract(a.y*190.));
+            if(materialParams.hasText>.5){
+                float x=a.z>.5?(a.x-.61)*1.38+.5:(a.x-.39)*1.38+.5;
+                float y=(.47-a.y)*2.67+.5;
+                if(x>.0 && x<1. && y>.0 && y<1.){
+                    float words=texture(materialParams_words,vec2(x,(clamp(y,.002,.998)+1.-a.z)*.5)).r;
+                    // Ink on the luminous automatic wash; reverse out
+                    // against a feathered band on high-contrast video.
+                    if(materialParams.lead.w<1.5 || materialParams.show.y>9.5){
+                        rgb=mix(rgb,vec3(.009,.005,.012),words);
+                    }else{
+                        float band=1.-smoothstep(.086,.47,abs(y-.5));
+                        rgb*=1.-.93*band*smoothstep(.0,.096,min(x,1.-x));
+                        rgb=mix(rgb,vec3(2.9),words);
+                    }
+                }
+            }
+        }else if (id>.5 && id<1.5) {
             rgb=displayAt(a.xy);
             rgb*=1.-.12*step(.90,fract(a.y*184.));
         } else if(id>1.5 && id<2.5) {
@@ -304,7 +344,7 @@ fragment {
         } else if(id>2.5 && id<3.5) {
             float rim=.1+.9*max(0.,a.y);
             rgb*=.32+.35*rim;
-            if(materialParams.pools[0].w>0. && q.y<3.) {
+            if(!ring && materialParams.pools[0].w>0. && q.y<3.) {
                 for(int i=0;i<4;i++){
                     vec4 pool=materialParams.pools[i];
                     vec2 delta=(vec2(abs(q.x),q.z)-pool.xy)/pool.z;
@@ -312,8 +352,15 @@ fragment {
                     rgb+=mix(vec3(.45,.52,.65),z,.36)*pool.w*fall*(.075+.55*rim);
                 }
             }
+            if(ring){
+                float light=exp(-max(0.,length(q.xz)-13.)*.072);
+                float bounce=.16+.84*pow(a.z,2.);
+                rgb*=.40;
+                rgb+=rim*h*bounce*(.014+.205*light+.048*hit);
+            }
             rgb+=rim*(h*(.006+.018*e)+vec3(.066,.078,.10)*sweep*(e+.53*hit))*smoothstep(.6,1.8,q.y);
         } else if(id>3.5 && id<4.5) {
+            if(ring)rgb*=.045+.4*step(.905,a.z);
             rgb*=1.-smoothstep(.93,1.08,max(abs(a.x),abs(a.y)));
         } else if(id>4.5 && id<5.5) {
             vec3 n=normalize(c.xyz),r=reflect(-view,n);
@@ -423,7 +470,14 @@ fragment {
         } else {
             rgb*=.56+.58*sweep+e*h;
         }
-        if(q.z< -8. && q.y<=2.13 && id<2.5){
+        if(ring && (id<.5 || (id>2.5 && id<4.5) || id>13.5)){
+            float fog=1.-exp(-length(q-materialParams.eye.xyz)*.0067);
+            float height=exp(-abs(q.y-10.)*.087);
+            float behind=smoothstep(10.,77.,length(q-materialParams.eye.xyz));
+            float wash=id>13.5?.024:(.018+.084*height)*behind;
+            rgb+=h*fog*wash;
+        }
+        if(!ring && q.z< -8. && q.y<=2.13 && id<2.5){
             vec2 lead=q.xz-materialParams.lead.xz;
             vec2 band=vec2(abs(q.x)-6.45,q.z+30.3);
             float shade=exp(-dot(lead,lead)*3.7)+exp(-dot(band,band)*2.8);
