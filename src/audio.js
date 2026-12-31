@@ -9,11 +9,12 @@ export const emptyScore = () => ({
   style: '实时',
   seed: 0,
 })
-export function soundEngine(notify, update) {
+export function soundEngine(notify, update, mac) {
   const audio = new Audio()
   const queue = [{ title: 'Afterglow', artist: 'Cloudy Live · 原创试听', url: '/afterglow.mp3' }]
   let index = 0,
     stream,
+    system,
     input,
     source,
     analyser,
@@ -98,6 +99,10 @@ export function soundEngine(notify, update) {
     }
   }
   function stopExternal() {
+    if (system) {
+      mac.postMessage('stop')
+      system = null
+    }
     mode = 'local'
     cloud = null
     if (stream) {
@@ -135,7 +140,33 @@ export function soundEngine(notify, update) {
     if (play) start()
     update()
   }
+  function systemAudio(event, values) {
+    if (!system) return
+    if (event === 'failed') {
+      select(index, false)
+      notify('未能获取音频，请检查系统设置中的屏幕与系统音频录制权限')
+    } else if (event === 'started') {
+      system.ready = true
+      epoch = performance.now()
+      update()
+    } else if (event === 'levels') {
+      system.levels = values
+      system.received = performance.now()
+    }
+  }
   async function capture() {
+    if (mac) {
+      stopExternal()
+      audio.pause()
+      reset()
+      source?.disconnect()
+      mode = 'capture'
+      system = { ready: false, levels: [0, 0, 0], received: 0 }
+      epoch = performance.now()
+      update()
+      mac.postMessage('capture')
+      return
+    }
     if (!navigator.mediaDevices?.getDisplayMedia) return notify('请在本机 Edge 或 Chrome 中打开')
     try {
       const media = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
@@ -195,6 +226,8 @@ export function soundEngine(notify, update) {
         low = avg(0, n >> 2)
         mid = avg(n >> 2, n >> 1)
         high = avg(n >> 1, n)
+      } else if (system) {
+        if (now - system.received < 250) [low, mid, high] = system.levels
       } else {
         analyser.getByteFrequencyData(bins)
         const band = (a, b) => {
@@ -255,6 +288,7 @@ export function soundEngine(notify, update) {
     select,
     start,
     capture,
+    systemAudio,
     read,
     bridge,
     init,
@@ -278,7 +312,10 @@ export function soundEngine(notify, update) {
       return mode === 'cloud'
         ? { title: cloud.title, artist: 'Cloudy · 实时演出' }
         : mode === 'capture'
-          ? { title: '系统音频', artist: '实时演出 · 在来源应用控制播放' }
+          ? {
+              title: '系统音频',
+              artist: system && !system.ready ? '等待 macOS 授权…' : '实时演出 · 在来源应用控制播放',
+            }
           : queue[index]
     },
   }

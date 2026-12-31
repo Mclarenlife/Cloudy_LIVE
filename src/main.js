@@ -107,7 +107,8 @@ let gpu,
   stage,
   dirty = true
 const fallback = flatStage($('flat'))
-const engine = soundEngine(notify, refresh)
+const mac = window.webkit?.messageHandlers?.cloudyLive
+const engine = soundEngine(notify, refresh, mac)
 const { audio, queue } = engine
 const people = rooms(engine, notify, roster)
 function chooseRenderer() {
@@ -162,6 +163,9 @@ function refresh() {
   $('palette').textContent = palettes.find((p) => p[1] == (options.tint ?? null))[0]
   for (const id of ['prev', 'next', 'shuffle', 'loop', 'progress']) $(id).disabled = locked
   for (const id of ['mute', 'volume']) $(id).disabled = !local
+  const capturing = !!mac && engine.mode === 'capture'
+  $('play').hidden = capturing
+  $('stopCapture').hidden = !capturing
   $('play').disabled = locked
   $('roomLabel').textContent = people.members.length ? '一起听 · ' + people.members.length : '一起听'
   dirty = true
@@ -259,6 +263,12 @@ function member(m) {
     })
   row(Users, '返回成员列表', () => openPanel('room'))
 }
+function stopExternal() {
+  people.disconnect()
+  if (engine.mode !== 'local') engine.select(engine.index, false)
+  close()
+}
+$('stopCapture').onclick = stopExternal
 const choose = () => {
   close()
   $('files').click()
@@ -269,23 +279,26 @@ function openPanel(id) {
     row(FolderOpen, '选择本地音乐', choose)
     desc('支持多选，也可以直接把音频文件拖到舞台。')
     if (engine.mode !== 'local')
-      row(CircleStop, '断开当前音源', () => {
-        people.disconnect()
-        engine.select(engine.index, false)
-        close()
-      })
+      row(CircleStop, '断开当前音源', stopExternal)
     else {
-      row(MonitorSpeaker, '共享系统或标签页音频', () => {
+      row(MonitorSpeaker, mac ? '连接 Mac 系统音频' : '共享系统或标签页音频', () => {
         close()
+        people.disconnect()
         people.leave()
         engine.capture()
       })
-      desc('在浏览器弹窗中勾选共享音频。画面不会被读取或保存。')
+      desc(
+        mac
+          ? '首次使用请允许系统音频录制。仅在本机分析频谱，不保存音频或画面。'
+          : '在浏览器弹窗中勾选共享音频。画面不会被读取或保存。',
+      )
+      if (mac && location.port !== '4177')
+        return desc('4177 端口已被占用。退出占用端口的服务并重启应用，即可连接 Cloudy。')
       row(Cloud, '连接 Cloudy 播放器', () => {
         close()
         people.connect()
       })
-      desc('需要启动本地服务并在 Cloudy 中安装连接模块。')
+      desc(mac ? '需要运行带连接模块的 Cloudy 客户端。' : '需要启动本地服务并在 Cloudy 中安装连接模块。')
     }
   }
   if (id === 'settings') {
@@ -312,7 +325,7 @@ function openPanel(id) {
     setting('激光与粒子', 'effects')
     setting('节拍亮度脉冲', 'pulse')
     setting('镜头震动', 'shake')
-    desc('切换到其他标签页时暂停绘制。关闭硬件加速可使用二维舞台。')
+    desc(mac ? '关闭硬件加速可使用二维舞台。' : '切换到其他标签页时暂停绘制。关闭硬件加速可使用二维舞台。')
   }
   if (id === 'camera') {
     show(id, '选择机位')
@@ -557,6 +570,7 @@ main.addEventListener('pointerdown', () => {
   if (main.classList.contains('clean')) clean(false)
 })
 $('screen').onclick = async () => {
+  if (mac) return mac.postMessage('fullscreen')
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
     else await main.requestFullscreen()
@@ -612,6 +626,19 @@ function draw(now) {
   }
 }
 document.addEventListener('visibilitychange', () => (dirty = true))
+if (mac) {
+  document.body.classList.add('mac')
+  icon('stopCapture', CircleStop)
+  window.cloudyMac = (event, values) => {
+    if (event === 'open') choose()
+    else if (['settings', 'source', 'queue', 'room', 'camera', 'color'].includes(event)) {
+      clean(false)
+      openPanel(event)
+    } else if (event === 'expanded' || event === 'windowed') {
+      icon('screen', event === 'expanded' ? Minimize : Maximize)
+    } else engine.systemAudio(event, values)
+  }
+}
 engine.select(0, false)
 requestAnimationFrame(draw)
 if (new URLSearchParams(location.search).has('room')) openPanel('room')

@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node portable.js",
+    "build:mac": "pnpm run build && bash macos/build.sh",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:mac": "mkdir -p build && swiftc -swift-version 5 -module-cache-path build/ModuleCache macos/SystemAudio.swift macos/SpectrumTests.swift -o build/SpectrumTests && build/SpectrumTests"
   },
   "engines": {
     "node": ">=22.12"

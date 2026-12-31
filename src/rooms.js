@@ -35,7 +35,7 @@ export function rooms(engine, notify, change) {
     }
   }
   function join(code, nickname) {
-    if (location.protocol === 'file:') return notify('请先运行项目中的 start.cmd 使用一起听')
+    if (location.protocol === 'file:') return notify('请先打开 Mac 应用或本机服务使用一起听')
     if (!/^([0-9a-f]{16})$/.test(code)) return notify('请输入有效的房间码')
     engine.init()
     disconnect()
@@ -84,7 +84,7 @@ export function rooms(engine, notify, change) {
   for (const event of ['playing', 'pause', 'seeked']) audio.addEventListener(event, sync)
   setInterval(sync, 850)
   function connect() {
-    if (location.protocol === 'file:') return notify('请先运行项目中的 start.cmd 连接 Cloudy')
+    if (location.protocol === 'file:') return notify('请先打开 Mac 应用或本机服务连接 Cloudy')
     disconnect()
     notify('正在等待 Cloudy 播放数据…')
     const ws = (feed = new WebSocket(address('/feed')))

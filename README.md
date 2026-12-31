@@ -1,10 +1,33 @@
 # Cloudy LIVE
 
-把正在播放的音乐变成一场实时 3D 演唱会。将音频拖入舞台，或接入 [Cloudy](https://github.com/nya-owo/cloudy) 的实时频谱。舞台在浏览器中渲染，支持自动导播、手动切换机位和多人观众席。
+把正在播放的音乐变成一场实时 3D 演唱会。将音频拖入舞台，或接入 [Cloudy](https://github.com/nya-owo/cloudy) 的实时频谱。舞台可在 macOS 应用或浏览器中运行，支持自动导播、手动切换机位和多人观众席。
 
 ![Cloudy LIVE 实际运行画面](docs/stage.png)
 
 ## 快速开始
+
+### macOS 应用
+
+已有应用时，直接双击 `build/Cloudy LIVE.app`，也可以把它拖到「应用程序」。应用使用 Swift、AppKit 和系统 WebKit，内置舞台、试听曲和 Node.js 本机服务。日常播放无需终端或联网。
+
+**从源码构建**　目标系统为 macOS 13 或更高版本。请准备 Xcode 命令行工具、[Node.js 官网](https://nodejs.org/) 的独立 macOS 安装包（22.12+ 或 24）和 pnpm 11。克隆后双击 `start.command` 即可首次构建并打开，也可在终端运行以下命令。
+
+```sh
+git clone https://github.com/Mclarenlife/Cloudy_LIVE.git
+cd Cloudy_LIVE
+pnpm install --frozen-lockfile
+pnpm run build:mac
+open "build/Cloudy LIVE.app"
+```
+
+构建脚本按本机 Node.js 可执行文件包含的架构编译，通用版 Node.js 会生成 Apple Silicon 和 Intel 通用应用。首次构建需要联网获取依赖和匹配版本的 Node.js 许可。构建产物使用本地临时签名，未经过 Apple 公证。修改源码后请退出应用并重新执行 `pnpm run build:mac`。仓库仅跟踪源码，不提交生成的应用和依赖。
+
+- **本地音乐**　按 ⌘O 多选文件，或拖入舞台。支持的格式由系统 WebKit 决定。⌘L 打开播放列表，⌘, 打开演出设置，⌘1 和 ⌘2 切换机位与配色面板。
+- **系统音频**　按 ⌘I，选择「连接 Mac 系统音频」，按系统提示授权。若未能连接，请在「系统设置 → 隐私与安全性」检查屏幕与系统音频录制权限，再重新打开应用。应用通过 ScreenCaptureKit 仅订阅音频，使用 Accelerate 计算三段频谱，不保存录音或采集画面。点击播放栏中央的停止按钮即可断开。
+- **一起听**　按 ⌘J 创建房间，用邀请链接在同一台 Mac 的浏览器里加入。应用只监听本机，关闭窗口会停止服务并结束房间。局域网玩法见下方「独立房间」。
+- **Cloudy 直连**　仍需运行装有连接模块的独立 Cloudy 客户端。应用优先使用 4177 端口。如果端口被占用，会自动选择空闲端口，此时本地播放和房间仍可用。要恢复直连，请先释放 4177 再重启应用。
+
+### Windows 和浏览器
 
 Windows 本地项目可以双击 `start.cmd` 启动服务，进入 [本机舞台](http://127.0.0.1:4177)。点播放试听原创电子乐 **Afterglow**，或点「添加音乐」多选本地文件。浏览器能解码的格式均可尝试。推荐当前版本的 Edge 或 Chrome。
 
@@ -40,8 +63,8 @@ WebGL 2 默认请求高性能渲染设备，实际使用的 GPU 由浏览器和�
 
 当前适配 [Cloudy 源码版本 dbc1082](https://github.com/nya-owo/cloudy/tree/dbc108249d9fa4986c467bfce9d77cf30b5b0931)。上游的音源插件接口没有提供播放频谱订阅，因此这里提供可选的 Go 源码连接模块。安装模块要重新编译客户端。使用系统音频入口则无需修改 Cloudy。
 
-1. 先运行 `start.cmd`，确保 Live 在本机 4177 端口运行。
-2. 本地已有编译版时双击 `cloudy.cmd`，在启动的 Cloudy 客户端播放音乐。已启动的其他客户端不一定带有连接模块。只运行一个客户端以避免争用。
+1. 先打开 Mac 应用或在 Windows 运行 `start.cmd`，确保 Live 在本机 4177 端口运行。
+2. 在带连接模块的 Cloudy 客户端中设置 `CLOUDY_LIVE=1` 启动并播放音乐。Windows 本地已有编译版时可双击 `cloudy.cmd`。已启动的其他客户端不一定带有连接模块。只运行一个客户端以避免争用。
 3. 在舞台点「添加音乐 → 连接 Cloudy 播放器」。此时在 Cloudy 控制播放，网页只读数据。若已加入 Cloudy 一起听房间，可从「一起听」或观众席名牌查看成员昵称和座位。点「从这个座位观看」切换视角。
 4. 断开连接可回到独立播放。退出此客户端即可停止本地数据发送。普通启动未设置 `CLOUDY_LIVE=1` 时模块不工作。
 
@@ -84,6 +107,8 @@ Pop-Location
 
 ## 验证与素材
 
-`pnpm run build` 后运行 `pnpm test`，覆盖速度估计、静音、段落与拖动一致性、音色差异、房间状态、桥接数据验证与媒体范围请求。浏览器运行画面见上图。
+macOS 可用 `pnpm run test:mac` 离线验证三段频谱和静音，无需录音权限。
+
+`pnpm run build` 后运行 `pnpm test`，覆盖速度估计、静音、段落与拖动一致性、音色差异、房间状态、桥接数据验证、媒体范围请求、Mac 服务端口冲突与退出清理。浏览器运行画面见上图。
 
 舞台、封面与图标标志为程序绘制。试听曲 Afterglow 使用 OpenAI Sound 生成。渲染采用 Three.js，界面图标来自 Lucide，房间采用 ws。离线文件包含所打包的 Three.js 和 Lucide 许可声明。
