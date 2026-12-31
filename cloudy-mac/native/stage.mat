@@ -47,7 +47,6 @@ vertex {
             d.xz=m*pos.xz-pos.xz;
             if(c.a==5.) c.xz=m*c.xz;
         }
-        if(c.a>7.5 && materialParams.hasText<.5) d=-pos;
         material.worldPosition.xyz+=d;
         material.xyz=vec4(pos+d,1.);
         material.paint=c;
@@ -178,10 +177,10 @@ fragment {
             float grain=noise2(q.xz*vec2(7.,56.));
             float seam=step(.014,fract(q.z*.72))*step(.013,fract(q.x*.68+.5));
             vec3 reflected=reflect(-view,vec3(0,1,0));
-            vec3 samplePos=q+reflected*((-40.-q.z)/min(-.01,reflected.z));
-            vec2 uv=(samplePos.xy-vec2(0,4))/21.+(grain-.5)*vec2(.049,.108);
+            vec3 samplePos=q+reflected*((-39.5-q.z)/min(-.01,reflected.z));
+            vec2 uv=(samplePos.xy-vec2(0,13.5))/21.+vec2(0.,.39)+(grain-.5)*vec2(.049,.108);
             vec3 refl=vec3(0.);
-            if(reflected.z<-.1 && abs(uv.x)<1.83 && uv.y<1.13)refl=displayAt(uv);
+            if(reflected.z<-.1 && abs(uv.x)<.905 && abs(uv.y-.39)<.5)refl=displayAt(uv);
             float fres=pow(1.-abs(view.y),2.);
             float contact=smoothstep(.48,3.6,length(q.xz));
             float edge=trace(abs(q.x)-2.39,4.)+trace(abs(q.z)-2.39,4.);
@@ -195,21 +194,29 @@ fragment {
         } else if(id>4.5 && id<5.5) {
             vec3 n=normalize(c.xyz),r=reflect(-view,n);
             float fres=pow(max(0.,1.-abs(dot(view,n))),2.);
-            float strip=pow(max(0.,cos(10.*r.x+2.6*r.z+sin(t*.43))),32.);
-            float rim=pow(max(0.,cos(r.z*10.+r.y*4.)),42.);
-            float plates=.37+.63*smoothstep(.02,.09,fract(q.y*2.1+.12*r.x));
-            rgb=vec3(.012,.014,.021)+vec3(.35,.38,.44)*(strip+.17*fres)
-                +(h+vec3(.23,.15,.07))*(rim*.64+fres*.31)+z*trace(r.y+.14,20.)*.51;
-            rgb=(rgb+vec3(.58,.62,.74)*pow(max(0.,r.y),16.))*plates;
+            // Broad cool key, dark joint material and moving stage reflections.
+            float key=abs(dot(n,normalize(vec3(-.54,.83,.34))));
+            float bank=trace(r.x-.54*sin(t*.42+r.y),9.);
+            float softbox=pow(max(0.,r.y),6.);
+            vec3 steel=vec3(.34,.39,.49)*(.075+.66*key*key+.87*fres);
+            vec3 light=vec3(.81,.85,.96)*(softbox+.55*bank)
+                      +h*(.18+.73*e)*trace(r.z+.32,3.)+z*(.15+.94*hit)*trace(r.y+.23,8.);
+            rgb=(steel+light)*a.x+fres*h*.21;
         } else if(id>5.5 && id<6.5) {
             float wave=.5+.5*cos(a.x*1.75-b*1.74);
             rgb=mix(c.rgb,mix(h,z,.27)*max(c.r,c.b),.68+.32*a.z)*(.075+wave*.19+hit*1.36+e*.23);
         } else if(id>7.5) {
-            float ink=texture(materialParams_words,a.xy).r;
-            float rim=step(.493,abs(a.y-.5));
-            vec2 glass=vec2(q.x/21.,(q.y-4.)/21.);
-            vec3 base=displayAt(glass)*.13+h*.029;
-            rgb=mix(base,vec3(1.48,1.42,1.36)+z*.24,ink)+z*rim*(.19+.42*hit);
+            vec2 uv=vec2((a.x-.5)*1.7143,.89-a.y);
+            vec3 feed=displayAt(uv);
+            if(materialParams.hasText>.5) {
+                // Guard the atlas seam even under bilinear filtering.
+                float ink=texture(materialParams_words,vec2(a.x,(clamp(a.y,.002,.998)+a.z)*.5)).r;
+                float fade=smoothstep(.21,.5,abs(a.y-.5));
+                vec3 base=min(feed,vec3(1.))*(.09+.44*fade)+h*.035;
+                rgb=mix(base,vec3(1.64,1.58,1.52)+z*.19,ink);
+            } else {
+                rgb=feed*.78;
+            }
         } else if(id>6.5) {
             rgb=mix(c.rgb,z,.32)*(.62+hit+.4*e);
         } else {

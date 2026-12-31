@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ebitengine/purego"
@@ -26,8 +27,8 @@ type concertPreferences struct {
 type concertHost struct {
 	plan          arrangement
 	view          uintptr
-	lyric         func(uintptr, string)
-	lastLine      string
+	lyric         func(uintptr, string, string)
+	lastLine      concertText
 	draw          func(uintptr, *concertFrame)
 	hide, release func(uintptr)
 }
@@ -61,25 +62,33 @@ func (h *concertHost) close() {
 	if h.view != 0 {
 		h.release(h.view)
 		h.view = 0
+		h.lastLine = concertText{}
 	}
 }
 
-func concertLine(lines []lyrics.Line, pos time.Duration) string {
+type concertText struct{ left, right string }
+
+func concertLines(lines []lyrics.Line, pos time.Duration, translate bool) concertText {
 	if lyrics.IsPlain(lines) {
-		return ""
+		return concertText{}
 	}
 	i := lyrics.Index(lines, pos)
 	if i < 0 || lyrics.IsCredit(lines[i].Text) {
-		return ""
+		return concertText{}
 	}
 	end := lines[i].End
 	if end <= lines[i].At {
 		end = lines[i].At + 8*time.Second
 	}
 	if pos > end+250*time.Millisecond {
-		return ""
+		return concertText{}
 	}
-	return lines[i].Text
+	left := strings.TrimSpace(lines[i].Text)
+	right := strings.TrimSpace(lines[i].Translation)
+	if left == "" || !translate || right == "" {
+		right = left
+	}
+	return concertText{left, right}
 }
 
 func (a *app) concertView() {
@@ -119,7 +128,8 @@ func (a *app) concertView() {
 		Hidden   bool
 		Track    music.TrackKey
 		Playing  bool
-		Line     string
+		Line     concertText
+		Timed    bool
 		Progress int
 		Cover    *artwork
 	}
@@ -142,7 +152,8 @@ func (a *app) concertView() {
 			_, state.Progress = a.pl.ConcertScore()
 			if !state.Style.HideWallLyrics {
 				lines, _ := a.shownLyrics()
-				state.Line = concertLine(lines, a.lyricPos())
+				state.Timed = len(lines) > 0 && !lyrics.IsPlain(lines)
+				state.Line = concertLines(lines, a.lyricPos(), a.settings.LyricTrans)
 			}
 		}
 		if !state.Playing {
@@ -170,13 +181,25 @@ func (a *app) concertView() {
 		} else {
 			frame = d.read(a.pl, state.Style, state.Motion)
 		}
+		// Keep the two side displays in frame throughout a timed song, including
+		// short gaps, so individual words never cause camera cuts.
+		if state.Timed && state.Style.Camera == 0 {
+			switch frame[8] {
+			case 3, 4:
+				frame[8] = 7
+			case 2, 5:
+				frame[8] = 8
+			default:
+				frame[8] = 6
+			}
+		}
 		if state.Cover != lastCover {
 			lastCover = state.Cover
 			colors = concertCover(lastCover)
 		}
 		concertApplyCover(&frame, state.Style, colors)
 		if state.Line != host.lastLine {
-			host.lyric(host.view, state.Line)
+			host.lyric(host.view, state.Line.left, state.Line.right)
 			host.lastLine = state.Line
 		}
 		host.draw(host.view, &frame)

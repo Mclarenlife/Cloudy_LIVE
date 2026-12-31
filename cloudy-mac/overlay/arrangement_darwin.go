@@ -270,9 +270,6 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 			hold = 8
 		}
 		pref.Camera = part.shots[(int(age)/hold)%len(part.shots)]
-		if !pref.HideWallLyrics && r.n > 0 && (pref.Camera == 2 || pref.Camera == 4) {
-			pref.Camera = 6
-		}
 	}
 	if pref.Palette == 0 || pref.Palette == 4 {
 		pref.Palette = r.palette

@@ -44,7 +44,7 @@ func TestConcertArrangement(t *testing.T) {
 	if before[11] != plan.frame(51*time.Second, pref, 2)[11] {
 		t.Fatal("lost song palette")
 	}
-	if concertLine(lines, 9*time.Second) != "打开窗" || concertLine(lines, 16*time.Second) != "同一句" || concertLine(lines, 61*time.Second) != "" {
+	if concertLines(lines, 9*time.Second, false).left != "打开窗" || concertLines(lines, 16*time.Second, false).left != "同一句" || concertLines(lines, 61*time.Second, false).left != "" {
 		t.Fatal("incorrect lyric timing")
 	}
 }
@@ -75,5 +75,32 @@ func TestConcertCoverColors(t *testing.T) {
 	silver := concertCover(&artwork{})
 	if silver[0] < .25 || silver[2]-silver[0] > .2 {
 		t.Fatal("monochrome artwork should keep neutral hues")
+	}
+}
+
+func TestConcertSideScreens(t *testing.T) {
+	if got := concertLines([]lyrics.Line{{At: lyrics.Untimed, Text: "Plain"}}, time.Second, true); got != (concertText{}) {
+		t.Fatal("displayed untimed lyrics")
+	}
+	lines := []lyrics.Line{
+		{At: time.Second, End: 3 * time.Second, Text: "Glow", Translation: "微光"},
+		{At: 4 * time.Second, End: 6 * time.Second, Text: "Echo", Translation: " "},
+		{At: 7 * time.Second, End: 9 * time.Second, Text: " ", Translation: "跳过"},
+	}
+	for _, tc := range []struct {
+		sec  int
+		on   bool
+		want concertText
+	}{
+		{0, true, concertText{}},
+		{2, true, concertText{"Glow", "微光"}},
+		{2, false, concertText{"Glow", "Glow"}},
+		{5, true, concertText{"Echo", "Echo"}},
+		{8, true, concertText{}},
+		{10, true, concertText{}},
+	} {
+		if got := concertLines(lines, time.Duration(tc.sec)*time.Second, tc.on); got != tc.want {
+			t.Errorf("at %ds trans=%t got %+v want %+v", tc.sec, tc.on, got, tc.want)
+		}
 	}
 }

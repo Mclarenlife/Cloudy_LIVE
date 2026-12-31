@@ -6,7 +6,12 @@ material {
     culling : none,
     requires : [custom0,custom1],
     variables : [paint,props,space],
-    parameters : [{ type : float4, name : pulse }]
+    parameters : [
+        { type : float4, name : pulse },
+        { type : float4, name : eye },
+        { type : float4, name : wall },
+        { type : float4, name : extent }
+    ]
 }
 vertex {
     void materialVertex(inout MaterialVertexInputs material) {
@@ -29,6 +34,19 @@ fragment {
                        mix(hash31(p+i.yxz),hash31(p+i.xxy),f.x),f.y),
                    mix(mix(hash31(p+i.yzx),hash31(p+i.xyx),f.x),
                        mix(hash31(p+i.yxx),hash31(p+1.),f.x),f.y),f.z);
+    }
+    // Project the ray through a haze fragment onto each angled side screen.
+    // Roll off illumination over the words, keeping the edges and rig bright.
+    float shield(vec3 ray,float side) {
+        vec4 wall=materialParams.wall;
+        vec3 offset=materialParams.eye.xyz-wall.xyz*vec3(side,1.,1.);
+        float slope=side*wall.w;
+        float depth=slope*ray.x-ray.z;
+        if(depth<.001) return 0.;
+        float scale=(offset.z-slope*offset.x)/depth;
+        if(scale<1.) return 0.;
+        vec2 uv=abs(offset.xy+scale*ray.xy)/materialParams.extent.xy;
+        return (1.-smoothstep(.86,1.,uv.x))*(1.-smoothstep(.56,1.,uv.y));
     }
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
@@ -59,6 +77,10 @@ fragment {
             float border=max(0.,1.-dot(p,p));
             float wisps=smoothstep(.29,.86,n+.24*(border-.6));
             f=border*border*wisps*(.23+wisps*.59);
+        }
+        if(materialParams.eye.w>.5){
+            vec3 ray=q-materialParams.eye.xyz;
+            f*=1.-.87*max(shield(ray,-1.),shield(ray,1.));
         }
         material.baseColor=vec4(f*variable_paint.rgb,1.);
     }

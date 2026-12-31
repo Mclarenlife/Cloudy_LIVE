@@ -6,6 +6,37 @@
 // Test the same mesh builder used by Metal, without opening a window.
 int main() {
     using namespace live;
+    Mesh stage;
+    stage.stage();
+    int mainVertices = 0, leftVertices = 0, rightVertices = 0;
+    for (const auto &v : stage.vertices) {
+        if (v.color.w == float(Screen)) {
+            ++mainVertices;
+            assert(std::abs(v.point.x) == 19);
+        } else if (v.color.w == float(LyricPanel)) {
+            bool right = v.point.x > 0;
+            assert(v.data.z == float(right));
+            assert(v.data.x == 0 || v.data.x == 1);
+            assert(v.data.y == 0 || v.data.y == 1);
+            assert((v.data.y == 0) == (v.point.y > sideCenter.y));
+            if (right)
+                ++rightVertices;
+            else
+                ++leftVertices;
+        }
+    }
+    assert(mainVertices == 4 && leftVertices == 4 && rightVertices == 4);
+    Mesh sculpture;
+    sculpture.statue();
+    std::set<float> finishes;
+    for (const auto &v : sculpture.vertices) {
+        if (v.color.w != float(Chrome))
+            continue;
+        V normal{v.color.x, v.color.y, v.color.z};
+        assert(std::abs(dot(normal, normal) - 1.f) < .001f);
+        finishes.insert(v.data.x);
+    }
+    assert(finishes.size() >= 3);
     std::set<size_t> counts;
     Frame f{};
     f.motion = 2;
@@ -25,7 +56,7 @@ int main() {
             for (int prev = 0; prev < 6; prev++) {
                 f.previous = prev;
                 f.blend = .5;
-                for (int cam = 1; cam <= 6; cam++) {
+                for (int cam = 1; cam <= 8; cam++) {
                     f.camera = cam;
                     f.time = 7 * cam;
                     f.beat = prev * 9;

@@ -2,6 +2,7 @@
 #include <math/vec3.h>
 #include <math/vec4.h>
 #include <cmath>
+#include <initializer_list>
 #include <vector>
 #include <cstdint>
 
@@ -10,6 +11,8 @@ using V = filament::math::float3;
 using F = filament::math::float4;
 constexpr float pi = 3.14159265f;
 constexpr V night{.006f, .006f, .014f}, steel{.026f, .028f, .047f}, trim{1.7f, 1.2f, .68f};
+constexpr V sideCenter{31.45f, 13.5f, -35};
+constexpr float sideWidth = 21, sideHeight = 12.25f, sideAngle = .39f;
 struct Vertex {
     V point;
     F color, data;
@@ -64,68 +67,182 @@ struct Mesh {
             a = b;
         }
     }
-    // Faceted tapered segments, cut on the same axis as the limb.
-    void shell(V a, V b, float w, float h, float depth = 1) {
-        V dir = normalize(b - a), x = normalize(cross(dir, V{0, 0, 1})), z = cross(x, dir);
-        auto point = [&](float u, float t) {
-            float radius = (w + (h - w) * u) * (.68f + .42f * sinf(pi * u));
-            V n = x * cosf(t) + z * sinf(t) * depth;
-            return Vertex{a + (b - a) * u + n * radius,
-                          F{normalize(n + dir * ((u - .5f) * .64f)), float(Chrome)},
-                          {}};
+    // Each seam has its own normal and material response. A section is an
+    // octagonal cut through a casting, specified from bottom to top.
+    struct Cut {
+        float y, x, z, width, depth;
+    };
+    void metal(V a, V b, V c, V d, float finish) {
+        V normal = normalize(cross(b - a, c - a));
+        face(a, b, c, d, normal, Chrome, {finish, 0, 0, 0});
+    }
+    void casting(std::initializer_list<Cut> cuts, float finish) {
+        auto point = [](Cut cut, int i) {
+            static constexpr float x[] = {-.58f, .58f, 1, 1, .58f, -.58f, -1, -1};
+            static constexpr float z[] = {1, 1, .45f, -.45f, -1, -1, -.45f, .45f};
+            return V{cut.x + x[i] * cut.width, cut.y, cut.z + z[i] * cut.depth};
         };
-        for (int i = 0; i < 14; i++)
-            for (int j = 0; j < 5; j++) {
-                float t = i * 2 * pi / 14, e = t + 2 * pi / 14, u = j * .2f;
-                quad(point(u, t), point(u, e), point(u + .2f, e), point(u + .2f, t));
+        Cut prev = *cuts.begin();
+        for (auto it = cuts.begin() + 1; it != cuts.end(); ++it) {
+            for (int i = 0; i < 8; ++i) {
+                int j = (i + 1) % 8;
+                metal(point(prev, i), point(prev, j), point(*it, j), point(*it, i), finish);
             }
+            prev = *it;
+        }
+        for (Cut cap : {*cuts.begin(), prev}) {
+            for (int i = 1; i < 7; i += 2)
+                metal(point(cap, 0), point(cap, i), point(cap, i + 1), point(cap, i + 2), finish);
+        }
+    }
+    // A folded blade with an offset central ridge and a dark return edge.
+    void plate(V a, V b, V c, V d, V peak, float finish) {
+        V edge[] = {a, b, c, d}, back{0, 0, .13f};
+        for (int i = 0; i < 4; i++) {
+            V u = edge[i], v = edge[(i + 1) % 4];
+            metal(u, v, peak, peak, finish);
+            metal(u, v, v - back, u - back, .18f);
+            metal(u - back, v - back, peak - back * 3, peak - back * 3, .55f * finish);
+        }
     }
     void statue() {
-        shell({0, 8, 0}, {0, 9.8f, 0}, 1.48f, 1.04f, .69f);
-        shell({0, 9.55f, 0}, {0, 12.5f, 0}, .96f, 2.07f, .63f);
-        shell({0, 12.1f, 0}, {0, 13.4f, 0}, .5f, .42f);
-        shell({0, 12.94f, .12f}, {0, 14.9f, 0}, .67f, .93f, .96f);
-        shell({0, 14.54f, 0}, {0, 15.14f, -.25f}, .9f, .02f);
+        constexpr float shadow = .12f, gunmetal = .43f, silver = .94f;
+        constexpr V ivory{2.7f, 2.25f, 1.7f};
+        // Spine, pelvic girdle, breastplate, neck and stepped helmet.
+        casting({{8, 0, 0, .63f, .54f},
+                 {8.83f, 0, 0, 1.24f, .78f},
+                 {9.68f, 0, 0, .81f, .57f},
+                 {11.5f, 0, 0, 1.63f, .86f},
+                 {12.42f, 0, -.1f, 1.8f, .71f},
+                 {12.86f, 0, -.1f, .73f, .5f}},
+                shadow);
+        casting({{12.46f, 0, 0, .56f, .48f}, {13.55f, 0, 0, .44f, .44f}}, gunmetal);
+        casting({{13.18f, 0, .34f, .31f, .42f},
+                 {13.57f, 0, .16f, .66f, .66f},
+                 {14.43f, 0, 0, .78f, .81f},
+                 {14.95f, 0, -.13f, .61f, .62f},
+                 {15.2f, 0, -.28f, .26f, .38f}},
+                gunmetal);
+        casting({{13.91f, 0, .54f, .52f, .37f}, {14.27f, 0, .44f, .76f, .49f}}, shadow);
         for (float s : {-1.f, 1.f}) {
-            V elbow{s * 2.24f, 10.16f, -.1f}, wrist{s * 2.7f, 8.5f, .7f};
-            shell({s * 1.54f, 12.44f, 0}, elbow, .57f, .34f);
-            shell(elbow, wrist, .42f, .21f);
-            shell(wrist, {s * 2.76f, 7.8f, 1}, .26f, .11f);
-            V knee{s * .6f, 5.72f, s * .21f + .3f}, ankle{s * .33f, 2.83f, s * .34f};
-            shell({s * .68f, 8.98f, 0}, knee, .73f, .39f);
-            shell(knee, ankle, .47f, .19f);
-            shell(ankle, {s * .33f, 2.37f, s * .34f + .48f}, .26f, .14f);
-            // Articulated shoulder plates, visor and tapered illuminated ribs.
-            shell({s * 1.53f, 12.6f, -.14f}, {s * 2.14f, 11.85f, .08f}, .47f, .56f, .87f);
-            for (int j = 0; j < 5; j++) {
-                float y = 12.28f - .42f * j, reach = 1.45f - .115f * j;
-                shell({s * .14f, y - .4f, .72f}, {s * reach, y, .29f}, .097f, .16f, .61f);
-                rod({s * .12f, y - .53f, .76f}, {s * reach, y - .13f, .36f}, .017f, trim, Detail);
+            auto P = [s](float x, float y, float z) { return V{s * x, y, z}; };
+            auto seam = [&](V a, V b, float r = .028f) { rod(a, b, r, trim, Detail); };
+            plate(P(.015, 14.26, .99), P(.8, 14.42, .46), P(.57, 14.94, .24), P(.035, 15.26, .06),
+                  P(.24, 14.72, .88), silver);
+            plate(P(.04, 13.15, .85), P(.71, 13.58, .48), P(.78, 14.09, .6), P(.05, 13.88, .96),
+                  P(.35, 13.72, .99), silver);
+            plate(P(.61, 13.69, .35), P(.88, 13.97, .03), P(1.28, 15.56, -.66), P(.59, 14.61, -.1),
+                  P(.86, 14.48, .25), gunmetal);
+            rod(P(.025, 14.08, 1.02), P(.68, 14.23, .78), .054f, ivory, Detail);
+            // Interleaved collar, breast, and floating abdominal plates.
+            plate(P(.05, 12.19, 1), P(1.6, 12.17, .4), P(1.39, 13.24, -.34), P(.51, 12.72, .36),
+                  P(.94, 12.61, .86), silver);
+            plate(P(.09, 11.07, 1), P(1.41, 11.54, .76), P(1.87, 12.39, .55), P(.16, 12.1, 1.02),
+                  P(.82, 11.92, 1.38), silver);
+            seam(P(.2, 11.18, 1.09), P(1.4, 11.63, .85));
+            for (int j = 0; j < 4; j++) {
+                float y = 10.45f - .465f * j, w = 1.35f - .12f * j;
+                plate(P(.025, y, .93), P(w, y + .48, .38), P(w + .09, y + .95, .53),
+                      P(.025, y + .36, 1.02), P(.46, y + .42, 1.12), j % 2 ? .66f : silver);
             }
-            rod({0, 14.1f, .92f}, {s * .62f, 14.2f, .62f}, .041f, trim, Detail);
-            for (int j = 0; j < 6; j++) {
-                float a = j * .20f;
-                shell({s * .39f, 11.17f - a, 0}, {s * (3.92f + j * .32f), 17.3f - j * 1.06f, -1.9f},
-                      .38f, .012f, .64f);
+            plate(P(.12, 8.02, .69), P(1.3, 8.49, .51), P(1.48, 9.49, .06), P(.08, 8.76, .95),
+                  P(.79, 8.84, 1), gunmetal);
+            // Flared shoulder, recessed elbow and two-piece gauntlet.
+            casting({{9.81f, s * 2.38f, -.19f, .33f, .38f},
+                     {11.35f, s * 2.11f, .05f, .55f, .52f},
+                     {12.61f, s * 1.78f, 0, .48f, .48f}},
+                    gunmetal);
+            plate(P(1.57, 11.62, .51), P(2.84, 11.49, .19), P(2.38, 12.74, .06), P(1.42, 12.99, .17),
+                  P(2.23, 12.32, .91), silver);
+            seam(P(1.72, 11.63, .55), P(2.72, 11.52, .29));
+            casting({{8.31f, s * 2.93f, .92f, .26f, .25f},
+                     {9.48f, s * 2.63f, .27f, .52f, .56f},
+                     {10.02f, s * 2.41f, -.11f, .38f, .42f}},
+                    gunmetal);
+            plate(P(2.7, 8.3, 1.13), P(3.15, 8.46, .91), P(3.09, 10.1, .22), P(2.14, 9.67, .54),
+                  P(2.79, 9.51, .97), silver);
+            casting({{7.82f, s * 3, 1.08f, .34f, .25f}, {8.31f, s * 2.92f, .92f, .26f, .26f}}, shadow);
+            for (int j = 0; j < 4; j++) {
+                float x = 2.77f + .16f * j, y = 7.25f + .06f * abs(j - 1);
+                casting({{y, x * s, 1.28f, .057f, .085f},
+                         {y + .24f, x * s, 1.13f, .071f, .11f},
+                         {7.9f, x * s, 1.14f, .073f, .13f}},
+                        .79f);
+            }
+            casting({{7.59f, s * 2.49f, 1.42f, .08f, .09f}, {8.16f, s * 2.72f, 1.09f, .12f, .11f}},
+                    gunmetal);
+            // Offset feet and knee joints give the figure a planted stance.
+            float z = s * .48f;
+            casting({{5.48f, s * .98f, z + .34f, .36f, .4f},
+                     {7.55f, s * .82f, z * .53f, .68f, .69f},
+                     {8.63f, s * .69f, 0, .46f, .57f}},
+                    gunmetal);
+            plate(P(.73, 6.09, z + .66), P(1.36, 6.28, z + .38), P(1.58, 8.23, .46), P(.37, 7.98, .67),
+                  P(.99, 7.21, z * .71f + .94), silver);
+            casting({{2.74f, s * 1.34f, z, .31f, .32f},
+                     {4.87f, s * 1.13f, z + .06f, .51f, .52f},
+                     {5.84f, s * .98f, z + .34f, .36f, .34f}},
+                    shadow);
+            plate(P(.95, 5.09, z + .92), P(1.49, 5.65, z + .53), P(1.01, 6.2, z + .65),
+                  P(.55, 5.71, z + .56), P(1, 5.68, z + 1.21), silver);
+            plate(P(1.1, 2.83, z + .45), P(1.62, 2.95, z + .29), P(1.64, 5.38, z + .46),
+                  P(.62, 5.27, z + .63), P(1.22, 4.54, z + .9), .8f);
+            seam(P(1.33, 3.09, z + .57), P(1.24, 4.57, z + .94));
+            casting({{2.31f, s * 1.4f, z + .38f, .5f, .94f},
+                     {2.59f, s * 1.4f, z + .38f, .47f, .96f},
+                     {3.1f, s * 1.33f, z, .32f, .43f}},
+                    .73f);
+            // Two swept spars carry overlapping, individually folded vanes.
+            for (int j = 0; j < 7; j++) {
+                float t = j / 6.f;
+                float x = 3.17f + 4.11f * sinf(t * 1.85f), y = 18.45f - 9.55f * t * t - 1.21f * t;
+                float root = 12.14f - 2.18f * t;
+                V a = P(.53, root, -.73), b = P(x * .62, y * .7 + root * .3 - .61, -1.42),
+                  c = P(x, y, -2.85), d = P(x * .73 - .66, y * .76 + root * .24 + .47, -1.97),
+                  ridge = P(x * .57, root + (y - root) * .59, -.91);
+                plate(a, b, c, d, ridge, j % 2 ? .54f : .89f);
+                seam(ridge, c, .034f);
+                if (j % 2 == 0)
+                    seam(a, ridge, .018f);
             }
         }
-        ring({0, 13.8f, -2.1f}, {3.26f, 0, 0}, {0, 3.26f, 0}, .045f, {4.4f, 2.4f, .9f}, Ribbon);
-        ring({0, 13.8f, -2.14f}, {3.57f, 0, 0}, {0, 3.57f, 0}, .022f, trim, Ribbon, .48f);
+        // Luminous diamond set into the central keel.
+        V core{0, 11.74f, 1.47f};
+        for (float s : {-1.f, 1.f}) {
+            V a = core + V{0, .53f, 0}, b = core + V{s * .32f, 0, 0}, c = core - V{0, .56f, 0};
+            metal(a, b, c, c, shadow);
+            rod(a, b, .052f, ivory, Detail);
+            rod(b, c, .052f, ivory, Detail);
+        }
+        ring({0, 13.8f, -3.2f}, {3.41f, 0, 0}, {0, 3.41f, 0}, .046f, ivory, Ribbon);
+        ring({0, 13.8f, -3.26f}, {3.64f, 0, 0}, {0, 3.64f, 0}, .018f, trim, Ribbon, .48f);
     }
-    void panel(float x, float y, float z, float width, float height, float tilt) {
-        auto point = [&](float u, float v) {
-            V p{x + u * width * cosf(tilt), y + v * height, z + u * width * sinf(tilt)};
-            return Vertex{p, {1, 1, 1, float(Screen)}, {p.x / 21, (p.y - 4) / 21, 0, 0}};
+    // A single uninterrupted LED surface in a recessed frame. The right
+    // display selects the lower half of the shared text texture.
+    void panel(V center, float width, float height, float tilt, int side) {
+        V across{cosf(tilt), 0, sinf(tilt)}, up{0, 1, 0};
+        V normal = cross(across, up);
+        auto point = [&](float u, float v) { return center + across * (width * u) + up * (height * v); };
+        auto pixel = [&](float u, float v) {
+            F uv = side == 0 ? F{u * width / height, v + .39f, 0, 0}
+                             : F{u + .5f, .5f - v, float(side > 0), 0};
+            return Vertex{point(u, v), {1, 1, 1, float(side == 0 ? Screen : LyricPanel)}, uv};
         };
-        quad(point(-.5, -.5), point(.5, -.5), point(.5, .5), point(-.5, .5));
+        quad(pixel(-.5, -.5), pixel(.5, -.5), pixel(.5, .5), pixel(-.5, .5));
+        V corners[] = {point(-.5, -.5), point(.5, -.5), point(.5, .5), point(-.5, .5)};
+        for (int i = 0; i < 4; i++) {
+            V a = corners[i], b = corners[(i + 1) % 4], out = normalize(cross(b - a, normal)) * .23f;
+            face(a, b, b + out, a + out, steel);
+            face(a + out, b + out, b + out - normal * .68f, a + out - normal * .68f, night);
+            rod(a + out, b + out, .048f, trim, Ribbon, {float(i), 0, .8f, 0});
+        }
     }
-    // The wall is flanked by suspended speaker arrays, backlit trusses and
-    // staggered light boxes. Leave open gaps for smoke behind the decks.
+    // Suspend the speakers in the gaps, clear of the entire image area.
     void rig() {
         for (float s : {-1.f, 1.f}) {
             for (int i = 0; i < 16; i++) {
                 float x = s * (i * 2.45f), next = x + s * 2.45f;
-                float y = 26 - .006f * x * x, end = 26 - .006f * next * next;
+                float y = 27 - .003f * x * x, end = 27 - .003f * next * next;
                 for (float dy : {0.f, 1.f})
                     rod({x, y + dy, -38}, {next, end + dy, -38}, .106f, steel);
                 rod({x, y, -38}, {next, end + 1, -38}, .057f, steel);
@@ -140,9 +257,9 @@ struct Mesh {
                         {i * .34f, 0, 1, 0});
                 }
             }
-            for (float x : {22.1f, 38.f}) {
+            for (float x : {20.25f, 42.65f}) {
                 for (float dx : {-.5f, .5f})
-                    rod({s * x + dx, 16, -34}, {s * x + dx, 26 - .006f * x * x, -38}, .043f, steel);
+                    rod({s * x + dx, 16, -34}, {s * x + dx, 27 - .003f * x * x, -38}, .043f, steel);
                 for (int j = 0; j < 12; j++) {
                     float y = 16.7f - j * .54f, z = -34 + j * j * .005f;
                     box({s * x, y, z}, {1.48f, .511f, .99f}, night * .21f);
@@ -161,31 +278,13 @@ struct Mesh {
     }
     void stage() {
         rig();
-        // Dedicated continuous panels in front of the segmented video wall.
-        // Collapse them in the vertex shader while the song is instrumental.
-        for (float side : {-1.f, 1.f}) {
-            auto v = [side](float u, float v) {
-                float x = side * 23.f + u * 14.9f;
-                return Vertex{{x, 14.3f + v * 4.65f, -26.7f + u * side * 2.5f},
-                              F{1, 1, 1, float(LyricPanel)},
-                              {.5f + .5f * u, .5f - .5f * v, 0, 0}};
-            };
-            quad(v(-1, -1), v(1, -1), v(1, 1), v(-1, 1));
-        }
-        box({0, .9f, -36}, {80, 1.8f, 15}, night);
-        box({0, 1.16f, -36}, {75, 1.2f, 14}, steel, Deck);
-        for (int i = -10; i <= 10; i++) {
-            float x = 2.2f * i, h = 22 - .024f * x * x;
-            panel(x, 2 + h * .5f, -40, 2.13f, h, 0);
-            box({x, 2.15f + h, -40}, {1.9f, .09f, .24f}, trim, Ribbon, {float(i), 0, 1, 0});
-        }
+        box({0, .9f, -36}, {86, 1.8f, 15}, night);
+        box({0, 1.16f, -36}, {84, 1.2f, 14}, steel, Deck);
+        panel({0, 13.5f, -39.5f}, 38, 21, 0, 0);
         for (float s : {-1.f, 1.f}) {
-            for (int j = 0; j < 4; j++) {
-                float x = s * (26 + 3.45f * j), z = -39 + 2.05f * j, h = 18 - j * 1.86f;
-                panel(x, h * .5f + 2, z, 3.58f, h, s * .54f);
-                box({x, h + 2.1f, z}, {2.89f, .08f, .4f}, trim, Ribbon, {float(j), 0, 1, 0});
-            }
-            for (float x : {24.2f, 40.f}) {
+            panel({s * sideCenter.x, sideCenter.y, sideCenter.z}, sideWidth, sideHeight, s * sideAngle,
+                  int(s));
+            for (float x : {20.25f, 42.65f}) {
                 for (float offset : {-.5f, .5f})
                     box({s * x + offset, 12, -35}, {.22f, 24, .38f}, steel);
                 for (int i = 0; i < 20; i++) {

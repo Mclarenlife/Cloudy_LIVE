@@ -39,10 +39,17 @@ struct Shot {
             aim = {0, 0, -5};
             fov = 63;
             break;
-        case 6: // Lyric-safe dolly above the runway arches.
-            eye = {drift * 6, 7.6f, 42 + 2 * drift};
+        case 6:
+        case 7:
+        case 8:
+            // Three dolly heights with a clear sightline to both side walls.
+            eye = {drift * 5, 10 + drift * 2, 48 + 3 * drift};
+            if (cam == 7)
+                eye = {-7 + drift * 6, 20 + drift * 3, 53};
+            if (cam == 8)
+                eye = {4 + drift * 3, 6.4f, 44 + 2 * drift};
             aim = {0, 9, -12};
-            fov = 43;
+            fov = 41;
             break;
         case 5:
             eye = {sinf(t * .116f) * 23, 8 + drift * 3, cosf(t * .116f) * 23};
@@ -152,10 +159,10 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
                     V o{s * (26 + u * 10), 2.38f, -30};
                     V end;
                     if (look == 1) {
-                        o = {s * 24, 5 + u * 17, -34.3f};
+                        o = {s * 20.25f, 5 + u * 17, -34.3f};
                         end = o + V{-s * (39 + 19 * tilt), 4 + 11 * sway, 73};
                     } else if (look == 2) {
-                        o = {s * 24, 5 + u * 17, -34.3f};
+                        o = {s * 20.25f, 5 + u * 17, -34.3f};
                         end = {-s * (48 + 24 * u + 16 * sway), 10 + 43 * (1 - u) + 9 * tilt,
                                46 + f.width * 13};
                     } else if (look == 4) {
@@ -175,7 +182,7 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             if (look == 4 || look == 3) {
                 for (int i = 0; i < 10; i++) {
                     float u = i / 9.f;
-                    V o{s * (3 + 17 * u), 23.8f - 9 * u * u, -39.5f};
+                    V o{s * (3 + 17 * u), 25.4f - u * u, -37.5f};
                     lamp(o, {s * (65 * u - 32), 39 + 9 * sway, 57}, 2.15f, white * .48f, i);
                 }
             }
@@ -210,7 +217,8 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             lamp(o, end, look == 1 ? 1.8f : .66f, c, j + 53);
         }
         if (look == 2 || look == 4 || look == 5) {
-            V laser{0, 14, .6f};
+            float turn = .55f * sinf(f.time * .25f) + .17f * sinf(.19f * f.beat);
+            V laser{-sinf(turn) * 1.02f, 14.1f, cosf(turn) * 1.02f};
             for (int j = -3; j <= 3; j++)
                 beam(laser, {(-34 + 24 * sway) + j * 2.5f, 6 + 4 * tilt + float(j), 63}, .062f,
                      mix(warm, edge, .44f) * intensity * (1 + f.high + a), j);
@@ -243,7 +251,7 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             }
             if (a > .17f) {
                 for (int j = 0; j < 4; j++) {
-                    V o{side * 25, 19 + j * 1.73f, -34};
+                    V o{side * 20.25f, 19 + j * 1.73f, -34};
                     beam(o, {-side * 46, 11 + 6 * j + 5 * a, 24}, .68f, white * (.76f * a), 16 + j);
                 }
             }

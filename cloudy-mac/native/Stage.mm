@@ -79,14 +79,10 @@ struct Concert {
     utils::Entity cameraID;
     Batch stage, air;
     Texture *text;
-    NSString *lastText;
-    static constexpr int labelW = 1536, labelH = 480;
-    // Rasterise a new lyric only once, using AppKit shaping and CJK fallback.
-    void updateLabel(NSString *line) {
-        if (lastText && [lastText isEqualToString:line])
-            return;
-        lastText = [line copy];
-        auto *mask = (uint8_t *)calloc(labelW * labelH, 1);
+    NSString *lastLeft, *lastRight;
+    bool initializedText = false;
+    static constexpr int labelW = 1536, labelH = 896;
+    static void rasterize(NSString *line, uint8_t *mask) {
         if (line.length) {
             CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
             CGContextRef context =
@@ -100,18 +96,18 @@ struct Concert {
             style.lineBreakMode = NSLineBreakByWordWrapping;
             NSStringDrawingOptions opts =
                 NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading;
-            for (int size = 190; size >= 30; size -= 4) {
+            for (int size = 210; size >= 30; size -= 4) {
                 NSDictionary *attrs = @{
                     NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightHeavy],
                     NSForegroundColorAttributeName : NSColor.whiteColor,
                     NSParagraphStyleAttributeName : style
                 };
-                auto rect = [line boundingRectWithSize:NSMakeSize(labelW - 80, CGFLOAT_MAX)
+                auto rect = [line boundingRectWithSize:NSMakeSize(labelW - 128, CGFLOAT_MAX)
                                                options:opts
                                             attributes:attrs];
-                if ((rect.size.height > labelH - 34 || rect.size.width > labelW - 80) && size > 30)
+                if ((rect.size.height > labelH - 120 || rect.size.width > labelW - 128) && size > 30)
                     continue;
-                [line drawWithRect:NSMakeRect(40, (labelH - rect.size.height) * .5, labelW - 80,
+                [line drawWithRect:NSMakeRect(64, (labelH - rect.size.height) * .5, labelW - 128,
                                               ceil(rect.size.height) + 2)
                            options:opts
                         attributes:attrs];
@@ -120,11 +116,33 @@ struct Concert {
             [NSGraphicsContext restoreGraphicsState];
             CGContextRelease(context);
         }
+    }
+    // Both halves of the R8 atlas belong to one timestamp. Send them together
+    // so a seek or a language switch never leaves one side a line behind.
+    void updateLabel(NSString *left, NSString *right) {
+        if ([lastLeft isEqualToString:left] && [lastRight isEqualToString:right])
+            return;
+        lastLeft = [left copy];
+        lastRight = [right copy];
+        stage.params()->setParameter("hasText", float(left.length > 0));
+        if (!left.length && initializedText)
+            return;
+        constexpr size_t area = labelW * labelH;
+        auto *mask = (uint8_t *)calloc(2 * area, 1);
+        if (!mask) {
+            stage.params()->setParameter("hasText", 0.f);
+            return;
+        }
+        initializedText = true;
+        rasterize(left, mask);
+        if ([right isEqualToString:left])
+            memcpy(mask + area, mask, area);
+        else
+            rasterize(right, mask + area);
         text->setImage(*engine, 0,
-                       Texture::PixelBufferDescriptor(mask, labelW * labelH, Texture::Format::R,
+                       Texture::PixelBufferDescriptor(mask, 2 * area, Texture::Format::R,
                                                       Texture::Type::UBYTE,
                                                       [](void *data, size_t, void *) { free(data); }));
-        stage.params()->setParameter("hasText", float(line.length > 0));
     }
 
     Concert(CAMetalLayer *layer, NSData *solid, NSData *haze) {
@@ -149,7 +167,7 @@ struct Concert {
         stage.init(e, scene, solid, bowl);
         text = Texture::Builder()
                    .width(labelW)
-                   .height(labelH)
+                   .height(2 * labelH)
                    .levels(1)
                    .format(Texture::InternalFormat::R8)
                    .build(e);
@@ -159,6 +177,9 @@ struct Concert {
         for (int i = 0; i < maxAirQuads; i++)
             shafts.quad({}, {}, {}, {});
         air.init(e, scene, haze, shafts);
+        air.params()->setParameter("wall", F{sideCenter, tanf(sideAngle)});
+        air.params()->setParameter("extent",
+                                   F{sideWidth * .5f * cosf(sideAngle), sideHeight * .5f, 0, 0});
     }
     void draw(Frame f, uint32_t w, uint32_t h) {
         if (!renderer->beginFrame(chain))
@@ -172,7 +193,12 @@ struct Concert {
         glow.resolution = f.quality == 0 ? 192 : 360;
         view->setBloomOptions(glow);
         float aspect = float(w) / h;
-        camera->setProjection(shot.fov + std::max(0.f, 1.42f - aspect) * 23., aspect, .18, 310);
+        float fov = shot.fov + std::max(0.f, 1.42f - aspect) * 23.f;
+        if (f.camera >= 6) {
+            float span = 47.f + .5f * fabsf(shot.eye.x);
+            fov = std::max(fov, 360.f / pi * atanf(span / ((shot.eye.z + 30.f) * aspect)));
+        }
+        camera->setProjection(fov, aspect, .18, 310);
         camera->lookAt(shot.eye, shot.aim);
         F pulse{f.time, f.kick, f.power, f.beat};
         stage.params()->setParameter("pulse", pulse);
@@ -185,6 +211,7 @@ struct Concert {
         stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
         stage.params()->setParameter("eye", F{shot.eye, 1});
         air.params()->setParameter("pulse", pulse);
+        air.params()->setParameter("eye", F{shot.eye, float(lastLeft.length > 0)});
         Mesh beams;
         beams.vertices.reserve(maxAirQuads * 4);
         beams.indices.reserve(maxAirQuads * 6);
@@ -221,7 +248,7 @@ struct Concert {
     BOOL active;
     int generation;
 }
-@property(nonatomic, copy) NSString *line;
+@property(nonatomic, copy) NSString *line, *rightLine;
 @property(nonatomic, strong) NSData *solid;
 @property(nonatomic, strong) NSData *haze;
 - (void)renderStage;
@@ -254,7 +281,7 @@ struct Concert {
         surface.drawableSize = pixels;
     if (!concert)
         concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
-    concert->updateLabel(self.line ?: @"");
+    concert->updateLabel(self.line ?: @"", self.rightLine ?: @"");
     concert->draw(frameData, pixels.width, pixels.height);
 }
 @end
@@ -277,9 +304,10 @@ extern "C" void *CLCreate() {
         return (__bridge_retained void *)v;
     }
 }
-extern "C" void CLLyrics(void *handle, const char *utf8) {
+extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
+        v.rightLine = right ? [NSString stringWithUTF8String:right] : @"";
         v.line = utf8 ? [NSString stringWithUTF8String:utf8] : @"";
     }
 }
