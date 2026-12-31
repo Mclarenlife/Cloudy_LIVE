@@ -6,6 +6,7 @@ struct Frame {
     float camera, quality, motion, palette;
     float cue, previous, blend, drive, spark, width, age, seed;
     float screen, lights, soft, fixture;
+    float cover[6];
 };
 
 struct Shot {
@@ -38,6 +39,11 @@ struct Shot {
             aim = {0, 0, -5};
             fov = 63;
             break;
+        case 6: // Lyric-safe dolly above the runway arches.
+            eye = {drift * 6, 7.6f, 42 + 2 * drift};
+            aim = {0, 9, -12};
+            fov = 43;
+            break;
         case 5:
             eye = {sinf(t * .116f) * 23, 8 + drift * 3, cosf(t * .116f) * 23};
             aim = {0, 8, 0};
@@ -57,6 +63,10 @@ struct Shot {
 
         hue = mix(primary[from], primary[to], blend);
         accent = mix(secondary[from], secondary[to], blend);
+        if (int(f.palette) == 0 && f.cover[0] + f.cover[1] + f.cover[2] > 0) {
+            hue = {f.cover[0], f.cover[1], f.cover[2]};
+            accent = {f.cover[3], f.cover[4], f.cover[5]};
+        }
         if (int(f.palette) == 1) {
             hue = primary[4];
             accent = secondary[4];
@@ -69,7 +79,12 @@ struct Shot {
             hue = primary[3];
             accent = secondary[3];
         }
-        hue = mix(hue, accent, .11f * f.high + .06f * f.width);
+        // Keep the song palette, opening from its shadows into a warmer
+        // highlight on the hook and a white-hot core at the climax.
+        float release = .5f * f.fixture + .26f * f.lift;
+        hue = mix(hue, accent, .055f * f.high + .36f * release);
+        accent = mix(accent, V{1, .94f, .84f}, .42f * release);
+        hue *= .69f + .5f * f.fixture;
     }
 };
 
@@ -107,7 +122,7 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
     auto bank = [&](int look, float weight) {
         if (weight < .006f)
             return;
-        float intensity = weight * (.14f + .74f * e + .39f * k + .11f * a) * (1 - .21f * f.soft);
+        float intensity = weight * (.105f + .46f * e + .86f * k + .19f * a) * (1 - .21f * f.soft);
         auto lamp = [&](V o, V aim, float size, V color, int id) {
             beam(o, aim, size, color * intensity, id);
             sprite(o, .99f, .73f, color * (2.7f * intensity), 2, 0);
@@ -209,6 +224,30 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
     else {
         bank(int(f.previous), 1 - shot.blend);
         bank(int(f.cue), shot.blend);
+    }
+    // Drum transients have their own fixtures. A kick opens the apron from
+    // the centre, while the treble attack throws shorter cross-stage cuts.
+    if (f.soft == 0 && f.motion == 2) {
+        float phase = b - std::floor(b);
+        for (float side : {-1.f, 1.f}) {
+            if (k > .055f) {
+                for (int j = 0; j < 10; j++) {
+                    float u = j / 9.f;
+                    V o{side * (5 + u * 25), 2.34f, -27};
+                    float flare = k * (1.15f - .42f * u);
+                    V c = mix(edge, white, .54f) * flare;
+                    beam(o, o + V{side * (u * 21 - 8 + 6 * phase), 9 + 24 * k, 6 + 17 * u},
+                         .56f + .54f * k, c * 1.6f, j);
+                    sprite(o, 2.6f, 1.34f, c * 3.1f, 2, 0);
+                }
+            }
+            if (a > .17f) {
+                for (int j = 0; j < 4; j++) {
+                    V o{side * 25, 19 + j * 1.73f, -34};
+                    beam(o, {-side * 46, 11 + 6 * j + 5 * a, 24}, .68f, white * (.76f * a), 16 + j);
+                }
+            }
+        }
     }
     // Layers of ground fog spill out from the turntable and the back wall.
     for (float s : {-1.f, 1.f}) {

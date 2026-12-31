@@ -17,7 +17,7 @@ struct Vertex {
 
 // Colors carry a material selector in w. The entire bowl and crowd are one
 // static indexed mesh. Only the light ribbons are streamed per frame.
-enum Surface { Solid, Screen, Deck, Person, Phone, Chrome, Ribbon, Detail };
+enum Surface { Solid, Screen, Deck, Person, Phone, Chrome, Ribbon, Detail, LyricPanel };
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
@@ -161,6 +161,17 @@ struct Mesh {
     }
     void stage() {
         rig();
+        // Dedicated continuous panels in front of the segmented video wall.
+        // Collapse them in the vertex shader while the song is instrumental.
+        for (float side : {-1.f, 1.f}) {
+            auto v = [side](float u, float v) {
+                float x = side * 23.f + u * 14.9f;
+                return Vertex{{x, 14.3f + v * 4.65f, -26.7f + u * side * 2.5f},
+                              F{1, 1, 1, float(LyricPanel)},
+                              {.5f + .5f * u, .5f - .5f * v, 0, 0}};
+            };
+            quad(v(-1, -1), v(1, -1), v(1, 1), v(-1, 1));
+        }
         box({0, .9f, -36}, {80, 1.8f, 15}, night);
         box({0, 1.16f, -36}, {75, 1.2f, 14}, steel, Deck);
         for (int i = -10; i <= 10; i++) {

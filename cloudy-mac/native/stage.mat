@@ -11,7 +11,9 @@ material {
         { type : float4, name : accent },
         { type : float4, name : show },
         { type : float4, name : pit },
-        { type : float4, name : eye }
+        { type : float4, name : eye },
+        { type : float, name : hasText },
+        { type : sampler2d, name : words }
     ]
 }
 vertex {
@@ -45,6 +47,7 @@ vertex {
             d.xz=m*pos.xz-pos.xz;
             if(c.a==5.) c.xz=m*c.xz;
         }
+        if(c.a>7.5 && materialParams.hasText<.5) d=-pos;
         material.worldPosition.xyz+=d;
         material.xyz=vec4(pos+d,1.);
         material.paint=c;
@@ -200,7 +203,13 @@ fragment {
             rgb=(rgb+vec3(.58,.62,.74)*pow(max(0.,r.y),16.))*plates;
         } else if(id>5.5 && id<6.5) {
             float wave=.5+.5*cos(a.x*1.75-b*1.74);
-            rgb=mix(c.rgb,mix(h,z,.27)*max(c.r,c.b),a.z)*(.11+wave*.31+hit*.38+e*.31);
+            rgb=mix(c.rgb,mix(h,z,.27)*max(c.r,c.b),.68+.32*a.z)*(.075+wave*.19+hit*1.36+e*.23);
+        } else if(id>7.5) {
+            float ink=texture(materialParams_words,a.xy).r;
+            float rim=step(.493,abs(a.y-.5));
+            vec2 glass=vec2(q.x/21.,(q.y-4.)/21.);
+            vec3 base=displayAt(glass)*.13+h*.029;
+            rgb=mix(base,vec3(1.48,1.42,1.36)+z*.24,ink)+z*rim*(.19+.42*hit);
         } else if(id>6.5) {
             rgb=mix(c.rgb,z,.32)*(.62+hit+.4*e);
         } else {

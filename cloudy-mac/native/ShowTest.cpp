@@ -10,6 +10,9 @@ int main() {
     Frame f{};
     f.motion = 2;
     f.drive = .83f;
+    f.kick = 1;
+    f.spark = 1;
+    f.age = 2;
     f.blend = 1;
     for (int level = 0; level < 4; level++) {
         f.fixture = .25f * level;
@@ -22,7 +25,7 @@ int main() {
             for (int prev = 0; prev < 6; prev++) {
                 f.previous = prev;
                 f.blend = .5;
-                for (int cam = 1; cam <= 5; cam++) {
+                for (int cam = 1; cam <= 6; cam++) {
                     f.camera = cam;
                     f.time = 7 * cam;
                     f.beat = prev * 9;

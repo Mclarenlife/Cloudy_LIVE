@@ -20,10 +20,14 @@ type concertPreferences struct {
 	Screen, Lights int
 	Quality        int // zero means default
 	Captions       bool
+	HideWallLyrics bool
 	Soft           bool
 }
 type concertHost struct {
+	plan          arrangement
 	view          uintptr
+	lyric         func(uintptr, string)
+	lastLine      string
 	draw          func(uintptr, *concertFrame)
 	hide, release func(uintptr)
 }
@@ -43,6 +47,7 @@ func (h *concertHost) open() error {
 	}
 	var create func() uintptr
 	purego.RegisterLibFunc(&create, lib, "CLCreate")
+	purego.RegisterLibFunc(&h.lyric, lib, "CLLyrics")
 	purego.RegisterLibFunc(&h.draw, lib, "CLDraw")
 	purego.RegisterLibFunc(&h.hide, lib, "CLHide")
 	purego.RegisterLibFunc(&h.release, lib, "CLRelease")
@@ -59,6 +64,24 @@ func (h *concertHost) close() {
 	}
 }
 
+func concertLine(lines []lyrics.Line, pos time.Duration) string {
+	if lyrics.IsPlain(lines) {
+		return ""
+	}
+	i := lyrics.Index(lines, pos)
+	if i < 0 || lyrics.IsCredit(lines[i].Text) {
+		return ""
+	}
+	end := lines[i].End
+	if end <= lines[i].At {
+		end = lines[i].At + 8*time.Second
+	}
+	if pos > end+250*time.Millisecond {
+		return ""
+	}
+	return lines[i].Text
+}
+
 func (a *app) concertView() {
 	host := &a.concert
 	if a.win == nil {
@@ -73,12 +96,15 @@ func (a *app) concertView() {
 	}
 	ui.NativeView(host).Style(fills).PassThrough(true)
 	ui.OnCleanup(func() {
+		host.plan = arrangement{}
 		if host.view != 0 {
 			host.hide(host.view)
 		}
 	})
 	c := ui.Current()
 	var d conductor
+	var lastCover *artwork
+	var colors [6]float32
 	ticks := ticking(func() time.Duration {
 		if a.settings.Concert.Quality < 0 {
 			return time.Second / 24
@@ -86,13 +112,16 @@ func (a *app) concertView() {
 		return time.Second / 30
 	}, func() bool { return !c.WindowHidden().Get() && a.npShown() && a.pl.Playing() && a.motion != motionOff })
 	type sample struct {
-		Tick    int
-		Pos     time.Duration
-		Style   concertPreferences
-		Motion  int
-		Hidden  bool
-		Track   music.TrackKey
-		Playing bool
+		Tick     int
+		Pos      time.Duration
+		Style    concertPreferences
+		Motion   int
+		Hidden   bool
+		Track    music.TrackKey
+		Playing  bool
+		Line     string
+		Progress int
+		Cover    *artwork
 	}
 	follow(func() sample {
 		m := 2
@@ -105,6 +134,16 @@ func (a *app) concertView() {
 		state := sample{Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || !a.npShown(), Playing: a.pl.Playing()}
 		if tr := a.pl.Current(); tr != nil {
 			state.Track = tr.Key()
+			if state.Style.Palette == 0 {
+				// Query this track's cache key, since npArt may still refer to
+				// the previous track while the new image loads.
+				state.Cover = a.art.get(sizedImage(tr.Album.ImageURL, 600), true)
+			}
+			_, state.Progress = a.pl.ConcertScore()
+			if !state.Style.HideWallLyrics {
+				lines, _ := a.shownLyrics()
+				state.Line = concertLine(lines, a.lyricPos())
+			}
 		}
 		if !state.Playing {
 			state.Pos = a.pl.Position()
@@ -118,7 +157,28 @@ func (a *app) concertView() {
 			host.hide(host.view)
 			return
 		}
-		frame := d.read(a.pl, state.Style, state.Motion)
+		lines, _ := a.shownLyrics()
+		score, _ := a.pl.ConcertScore()
+		shift := time.Duration(0)
+		if tr := a.pl.Current(); tr != nil {
+			shift = a.lyricShift(tr.Ref())
+		}
+		host.plan.prepare(score, lines, shift)
+		var frame concertFrame
+		if score != nil {
+			frame = host.plan.frame(a.pl.Position(), state.Style, state.Motion)
+		} else {
+			frame = d.read(a.pl, state.Style, state.Motion)
+		}
+		if state.Cover != lastCover {
+			lastCover = state.Cover
+			colors = concertCover(lastCover)
+		}
+		concertApplyCover(&frame, state.Style, colors)
+		if state.Line != host.lastLine {
+			host.lyric(host.view, state.Line)
+			host.lastLine = state.Line
+		}
 		host.draw(host.view, &frame)
 	})
 }
@@ -166,13 +226,15 @@ func (a *app) concertMenu() {
 			return item
 		}
 		a.menuBelow(b, false, [][]menuAction{{
+			a.concertPlanMenu(),
 			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台"),
-			choose("配色", &pref.Palette, 0, "随乐段变化", "熔金", "冰蓝", "紫罗兰"),
+			choose("配色", &pref.Palette, 0, "跟随封面", "熔金", "冰蓝", "紫罗兰", "按音频选色"),
 			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "万花镜", "日冕", "声浪"),
 			choose("灯阵", &pref.Lights, 0, "跟随音乐", "垂直光幕", "平行扫光", "交叉矩阵", "收束天幕", "全场扇形", "螺旋追光"),
 			choose("画质", &pref.Quality, -1, "节能", "标准", "精细"),
 		}, {
-			{label: "显示歌词", checked: pref.Captions, do: func() { pref.Captions = !pref.Captions; a.settings.save() }},
+			{label: "巨幕歌词", checked: !pref.HideWallLyrics, do: func() { pref.HideWallLyrics = !pref.HideWallLyrics; a.settings.save() }},
+			{label: "底部字幕", checked: pref.Captions, do: func() { pref.Captions = !pref.Captions; a.settings.save() }},
 			{label: "减弱闪光", checked: pref.Soft, do: func() { pref.Soft = !pref.Soft; a.settings.save() }},
 		}}, nil)
 	})

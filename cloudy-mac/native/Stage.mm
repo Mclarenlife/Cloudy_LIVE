@@ -14,6 +14,8 @@
 #include <filament/VertexBuffer.h>
 #include <filament/IndexBuffer.h>
 #include <utils/EntityManager.h>
+#include <filament/Texture.h>
+#include <filament/TextureSampler.h>
 #include "Show.hpp"
 
 namespace live {
@@ -76,6 +78,55 @@ struct Concert {
     Camera *camera;
     utils::Entity cameraID;
     Batch stage, air;
+    Texture *text;
+    NSString *lastText;
+    static constexpr int labelW = 1536, labelH = 480;
+    // Rasterise a new lyric only once, using AppKit shaping and CJK fallback.
+    void updateLabel(NSString *line) {
+        if (lastText && [lastText isEqualToString:line])
+            return;
+        lastText = [line copy];
+        auto *mask = (uint8_t *)calloc(labelW * labelH, 1);
+        if (line.length) {
+            CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+            CGContextRef context =
+                CGBitmapContextCreate(mask, labelW, labelH, 8, labelW, gray, kCGImageAlphaNone);
+            CGColorSpaceRelease(gray);
+            [NSGraphicsContext saveGraphicsState];
+            NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context
+                                                                                       flipped:NO];
+            NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+            style.alignment = NSTextAlignmentCenter;
+            style.lineBreakMode = NSLineBreakByWordWrapping;
+            NSStringDrawingOptions opts =
+                NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading;
+            for (int size = 190; size >= 30; size -= 4) {
+                NSDictionary *attrs = @{
+                    NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightHeavy],
+                    NSForegroundColorAttributeName : NSColor.whiteColor,
+                    NSParagraphStyleAttributeName : style
+                };
+                auto rect = [line boundingRectWithSize:NSMakeSize(labelW - 80, CGFLOAT_MAX)
+                                               options:opts
+                                            attributes:attrs];
+                if ((rect.size.height > labelH - 34 || rect.size.width > labelW - 80) && size > 30)
+                    continue;
+                [line drawWithRect:NSMakeRect(40, (labelH - rect.size.height) * .5, labelW - 80,
+                                              ceil(rect.size.height) + 2)
+                           options:opts
+                        attributes:attrs];
+                break;
+            }
+            [NSGraphicsContext restoreGraphicsState];
+            CGContextRelease(context);
+        }
+        text->setImage(*engine, 0,
+                       Texture::PixelBufferDescriptor(mask, labelW * labelH, Texture::Format::R,
+                                                      Texture::Type::UBYTE,
+                                                      [](void *data, size_t, void *) { free(data); }));
+        stage.params()->setParameter("hasText", float(line.length > 0));
+    }
+
     Concert(CAMetalLayer *layer, NSData *solid, NSData *haze) {
         engine = Engine::create(Engine::Backend::METAL);
         auto &e = *engine;
@@ -96,6 +147,13 @@ struct Concert {
         bowl.stage();
         bowl.stadium();
         stage.init(e, scene, solid, bowl);
+        text = Texture::Builder()
+                   .width(labelW)
+                   .height(labelH)
+                   .levels(1)
+                   .format(Texture::InternalFormat::R8)
+                   .build(e);
+        stage.params()->setParameter("words", text, TextureSampler(TextureSampler::MagFilter::LINEAR));
         Mesh shafts;
         // Preallocate the common quad index pattern. Only submit the active prefix.
         for (int i = 0; i < maxAirQuads; i++)
@@ -147,6 +205,7 @@ struct Concert {
         e.destroy(renderer);
         stage.clear(e);
         air.clear(e);
+        e.destroy(text);
         e.destroyCameraComponent(cameraID);
         utils::EntityManager::get().destroy(cameraID);
         e.destroy(chain);
@@ -162,6 +221,7 @@ struct Concert {
     BOOL active;
     int generation;
 }
+@property(nonatomic, copy) NSString *line;
 @property(nonatomic, strong) NSData *solid;
 @property(nonatomic, strong) NSData *haze;
 - (void)renderStage;
@@ -194,6 +254,7 @@ struct Concert {
         surface.drawableSize = pixels;
     if (!concert)
         concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
+    concert->updateLabel(self.line ?: @"");
     concert->draw(frameData, pixels.width, pixels.height);
 }
 @end
@@ -216,10 +277,16 @@ extern "C" void *CLCreate() {
         return (__bridge_retained void *)v;
     }
 }
+extern "C" void CLLyrics(void *handle, const char *utf8) {
+    @autoreleasepool {
+        CLStage *v = (__bridge CLStage *)handle;
+        v.line = utf8 ? [NSString stringWithUTF8String:utf8] : @"";
+    }
+}
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 24 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 30 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

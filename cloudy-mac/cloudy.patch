@@ -197,3 +197,33 @@ index 5b863f5..57fab25 100644
  				a.update.later = wait != startSettles
  				a.startCheck(true)
  			}
+diff --git a/internal/player/player.go b/internal/player/player.go
+index d4547f1..8631b88 100644
+--- a/internal/player/player.go
++++ b/internal/player/player.go
+@@ -32,7 +32,8 @@ const (
+ // Player plays a queue of tracks. Its methods run on the main thread;
+ // loading happens on goroutines, whose results post brings back there.
+ type Player struct {
+-	post func(func())
++	concert *concertJob
++	post    func(func())
+ 	// Quality returns the stream level to load from source, as the
+ 	// settings say: each source names its own levels.
+ 	Quality func(source string) string
+@@ -1107,6 +1108,7 @@ func (p *Player) Levels() ([Bands]float32, bool) {
+ }
+ 
+ func (p *Player) stop() {
++	p.stopConcert()
+ 	p.gen++
+ 	if p.retryTimer != nil {
+ 		p.retryTimer.Stop()
+@@ -1349,6 +1351,7 @@ func (p *Player) opened(gen int, t music.Track, info *Stream, s stream, err erro
+ 	}
+ 	checked := &checkedStream{stream: s}
+ 	p.stream, p.info = checked, info
++	p.prepareConcert()
+ 	p.loudKeys = [2]string{"", loudKey(t, "")}
+ 	if path := p.infoPath(); path != "" {
+ 		p.loudKeys[0] = loudKey(t, path)

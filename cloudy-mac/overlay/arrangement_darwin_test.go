@@ -1,0 +1,79 @@
+package app
+
+import (
+	"github.com/nya-owo/cloudy/internal/beat"
+	"github.com/nya-owo/cloudy/internal/lyrics"
+	"testing"
+	"time"
+)
+
+func TestConcertArrangement(t *testing.T) {
+	s := &beat.ConcertScore{FPS: 100}
+	for i := 0; i < 6400; i++ {
+		if i%200 == 0 {
+			s.Bars = append(s.Bars, i)
+		}
+		e := []float32{.12, .44, .66, .45, .67, .42, .99, .15}[i/800]
+		pt := beat.ConcertPoint{Phase: float32(i) / 50, Power: e, Bass: e, Air: e, Mid: .29}
+		if i%50 < 6 {
+			pt.Kick = 1
+		}
+		s.Points = append(s.Points, pt)
+	}
+	s.Bars = append(s.Bars, 6400)
+	var lines []lyrics.Line
+	for j, v := range []string{"", "打开窗", "同一句", "走过桥", "同一句", "大海边", "最亮处", ""} {
+		if v != "" {
+			lines = append(lines, lyrics.Line{Text: v, At: time.Duration(j*8) * time.Second, End: time.Duration(j*8+7) * time.Second})
+		}
+	}
+	var plan arrangement
+	plan.prepare(s, lines, 0)
+	for second, role := range map[int]string{1: "前奏", 11: "主歌", 19: "副歌", 35: "副歌", 51: "高潮", 62: "尾奏"} {
+		if got := plan.parts[plan.partAt(time.Duration(second)*time.Second)].name; got != role {
+			t.Errorf("%ds got %s want %s: %v", second, got, role, plan.parts)
+		}
+	}
+	pref := concertPreferences{}
+	before := plan.frame(19*time.Second, pref, 2)
+	plan.frame(51*time.Second, pref, 2)
+	after := plan.frame(19*time.Second, pref, 2)
+	if before != after || before[1] == 0 {
+		t.Fatal("seek changed lighting or failed to find kick")
+	}
+	if before[11] != plan.frame(51*time.Second, pref, 2)[11] {
+		t.Fatal("lost song palette")
+	}
+	if concertLine(lines, 9*time.Second) != "打开窗" || concertLine(lines, 16*time.Second) != "同一句" || concertLine(lines, 61*time.Second) != "" {
+		t.Fatal("incorrect lyric timing")
+	}
+}
+
+func TestConcertCoverColors(t *testing.T) {
+	for _, tc := range []struct {
+		h       float64
+		channel int
+	}{{27, 0}, {145, 1}, {265, 2}} {
+		cols := concertCover(&artwork{hues: []coverHue{{tc.h, .18}, {tc.h + 25, .11}}})
+		if cols[tc.channel] != 1 {
+			t.Errorf("cover hue %f produced %v", tc.h, cols)
+		}
+		var f concertFrame
+		f[11] = 2
+		concertApplyCover(&f, concertPreferences{Palette: 2}, cols)
+		if f[11] != 2 || f[24] != 0 {
+			t.Fatal("cover overrode manual choice")
+		}
+		concertApplyCover(&f, concertPreferences{}, cols)
+		if f[11] != 0 || f[24+tc.channel] != 1 || f[27] != cols[3] {
+			t.Fatal("frame lost cover")
+		}
+	}
+	if concertCover(nil) != [6]float32{} || concertCover(&artwork{failed: true}) != [6]float32{} {
+		t.Fatal("missing cover should keep audio palette")
+	}
+	silver := concertCover(&artwork{})
+	if silver[0] < .25 || silver[2]-silver[0] > .2 {
+		t.Fatal("monochrome artwork should keep neutral hues")
+	}
+}

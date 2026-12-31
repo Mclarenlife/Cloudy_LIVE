@@ -9,7 +9,7 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [24]float32
+type concertFrame = [30]float32
 
 type concertAudio struct {
 	low, mid, high, loud, width, onset float32
@@ -82,9 +82,8 @@ func (d *conductor) reset(key music.TrackKey, pos time.Duration) {
 	*d = conductor{track: key, prev: pos, tempo: 108, beat: beat, lastCut: beat, seed: float32(seed%997) / 997}
 }
 
-// Score each look from timbre, dynamics and transient density. Revisit a
-// stable passage with a related variation, never a timer-only playlist.
-func (d *conductor) selectCue(variation bool) int {
+// Streaming fallback until the complete recording is available.
+func (d *conductor) selectCue() int {
 	if d.energy < .08 {
 		return 0
 	}
@@ -101,12 +100,6 @@ func (d *conductor) selectCue(variation bool) int {
 	}
 	best := 0
 	for i := range scores {
-		if variation && i == d.cue {
-			scores[i] -= .8
-		}
-		if variation && i == d.previous && d.previous != d.cue {
-			scores[i] -= .34
-		}
 		if scores[i] > scores[best] {
 			best = i
 		}
@@ -146,14 +139,14 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	d.drive = clamp01(.76*d.energy + .29*d.attacks + 1.95*(d.energy-d.slow) + .21*d.lift)
 	if !d.ready {
 		d.ready = true
-		d.cue = d.selectCue(false)
+		d.cue = d.selectCue()
 		d.previous = d.cue
 		d.fixture = d.drive
 		d.lastCut = d.beat
 		return
 	}
 	// A substantial rise or breakdown can interrupt a phrase on a beat.
-	// With a steady mix wait for a bar, then vary after two to four bars.
+	// A steady mix stays in its current look until the dynamics change.
 	age := d.beat - d.lastCut
 	if int(old) != int(d.beat) {
 		d.fixture = d.drive
@@ -161,9 +154,9 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	bar := int(old/4) != int(d.beat/4)
 	hit := s.synced || int(old) != int(d.beat)
 	strong := d.energy-d.slow > .12 || d.slow-d.energy > .14 || d.lift > .56
-	vary := age >= 7.85 && (d.drive > .42 || age >= 15.85)
-	if age >= 3.85 && ((strong && hit) || (age >= 7.85 && bar)) {
-		cue := d.selectCue(vary)
+
+	if age >= 3.85 && ((strong && hit) || (age >= 15.85 && bar && (d.energy-d.slow > .07 || d.slow-d.energy > .07))) {
+		cue := d.selectCue()
 		if cue != d.cue {
 			d.previous, d.cue = d.cue, cue
 			d.lastCut = d.beat
@@ -198,6 +191,9 @@ func (d *conductor) read(p *player.Player, pref concertPreferences, motion int) 
 		d.beat += dt * d.tempo / 60
 		d.kick *= float32(math.Exp(-dt * 7))
 		d.spark *= float32(math.Exp(-dt * 11))
+	}
+	if pref.Palette == 0 || pref.Palette == 4 {
+		pref.Palette = 1
 	}
 	return d.frame(pos, pref, motion)
 }

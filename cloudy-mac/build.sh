@@ -68,11 +68,13 @@ cd "$src"
 GIT_CEILING_DIRECTORIES="$tmp" /usr/bin/git apply --no-index "$here/cloudy.patch"
 grep -q 'case paneConcert:' internal/app/ui_nowplaying.go
 cp "$here"/overlay/*.go internal/app/
+cp "$here"/beat/*.go internal/beat/
+cp "$here"/player/*.go internal/player/
 if [[ "${1:-}" == "--test" ]]; then
   xcrun clang++ -std=c++20 -isystem "$FILAMENT_SDK/include" "$here/native/ShowTest.cpp" -o "$tmp/show-test"
   "$tmp/show-test"
   go vet -buildvcs=false ./internal/...
-  go test -buildvcs=false -trimpath ./internal/app -run 'Test(CmdNumberChoosesTab|NowPlayingTabsStayPut|Concert|CornersKeepToFour|HoversTakeTheSet|MenusHaveIconsOrNone|AnalysisFitsSmallestWindow)' -count=5
+  go test -buildvcs=false -trimpath ./internal/app ./internal/beat -run 'Test(CmdNumberChoosesTab|NowPlayingTabsStayPut|Concert|CornersKeepToFour|HoversTakeTheSet|MenusHaveIconsOrNone|AnalysisFitsSmallestWindow)' -count=5
 fi
 app="$tmp/Cloudy.app"
 out="$app/Contents"
