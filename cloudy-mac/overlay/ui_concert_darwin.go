@@ -226,11 +226,7 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 		} else {
 			frame = d.read(a.pl, state.Style, state.Motion)
 		}
-		// Keep the two side displays in frame throughout a timed song, including
-		// short gaps, so individual words never cause camera cuts.
-		if state.Timed && state.Style.Camera == 0 {
-			frame[8] = 15 // dedicated two-panel rail
-		}
+		finishDirection(&frame, state.Style.Camera, state.Timed, state.Moving)
 		if !coverReady || state.Cover != lastCover {
 			coverReady = true
 			var pixels []byte
@@ -253,9 +249,6 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 		if state.Line != host.lastLine {
 			host.lyric(host.view, state.Line.left, state.Line.right)
 			host.lastLine = state.Line
-		}
-		if !state.Moving {
-			frame[40], frame[41], frame[42] = 0, 0, 0
 		}
 		host.draw(host.view, &frame)
 	})

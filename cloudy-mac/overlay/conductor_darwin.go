@@ -9,7 +9,7 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [43]float32
+type concertFrame = [48]float32
 
 // These two channels follow the six cover components.
 const (
@@ -80,13 +80,13 @@ func concertSample(p *player.Player) (concertAudio, bool) {
 }
 
 type conductor struct {
-	steps               footsteps
-	walkReady, runUntil time.Duration
-	burst               liveBurst
-	wall, oldWall       int
-	wallBeat            float64
-	wallLevel           float32
-	wallSet             bool
+	block         blocking
+	walkReady     time.Duration
+	burst         liveBurst
+	wall, oldWall int
+	wallBeat      float64
+	wallLevel     float32
+	wallSet       bool
 
 	track                             music.TrackKey
 	prev, nextWave                    time.Duration
@@ -236,7 +236,10 @@ func (d *conductor) read(p *player.Player, pref concertPreferences, motion int) 
 	}
 	d.walk(pos, dt)
 	f := d.frame(pos, pref, motion)
-	d.steps.apply(&f)
+	d.block.step.apply(&f)
+	if pref.Camera == 0 && motion == 2 {
+		f[8] = float32(streamCamera(pos))
+	}
 	d.burst.cue.apply(&f, pos)
 	return f
 }

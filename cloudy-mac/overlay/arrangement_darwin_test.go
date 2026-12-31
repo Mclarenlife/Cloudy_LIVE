@@ -172,9 +172,9 @@ func TestConcertStableWall(t *testing.T) {
 		t.Fatal(r.walls)
 	}
 	var a, b concertFrame
-	r.videoAt(&a, 66)
-	r.videoAt(&b, 95)
-	r.videoAt(&b, 66)
+	r.videoAt(&a, 66, 0)
+	r.videoAt(&b, 95, 0)
+	r.videoAt(&b, 66, 0)
 	if a != b || a[34] != .5 || a[32] == a[33] {
 		t.Fatal("video seek", a, b)
 	}

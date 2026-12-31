@@ -325,11 +325,11 @@ fragment {
             }
         } else if(id>8.5) {
             float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;
-            float rim=step(.977,abs(a.y*2.-1.));
+            float rim=smoothstep(.964,.988,abs(a.y*2.-1.));
             float edge=pow(abs(a.x*2.-1.),4.);
             vec3 color=mix(h,z,.28+.44*edge);
-            vec3 base=vec3(.004,.006,.012)+color*(.032+edge*.16+rim*(.42+.37*hit));
-            rgb=mix(base,vec3(1.62)+z*.18,ink);
+            vec3 base=vec3(.004,.006,.012)+color*(.019+edge*.096+rim*(.24+.11*hit));
+            rgb=mix(base,vec3(1.37,1.32,1.26)+z*.105,ink);
         } else if(id>7.5) {
             vec3 feed=sleeve(a.xy);
             if(materialParams.hasText>.5) {

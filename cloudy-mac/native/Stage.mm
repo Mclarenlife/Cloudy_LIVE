@@ -136,19 +136,36 @@ struct Concert {
             NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
             style.alignment = NSTextAlignmentCenter;
             style.lineBreakMode = NSLineBreakByTruncatingTail;
-            for (int size = 116; size >= 80; size -= 4) {
-                NSDictionary *attrs = @{
-                    NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightBold],
-                    NSForegroundColorAttributeName : NSColor.whiteColor,
-                    NSParagraphStyleAttributeName : style,
-                    NSKernAttributeName : @(size * .044)
-                };
-                NSSize measured = [value sizeWithAttributes:attrs];
-                if (measured.width > width - 200 && size > 80)
+            NSString *family = row ? @"AvenirNextCondensed-DemiBold" : @"AvenirNext-DemiBold";
+            NSRegularExpression *han =
+                [NSRegularExpression regularExpressionWithPattern:@"[一-鿿㐀-䶿　-〿！-～]+"
+                                                          options:0
+                                                            error:nil];
+            NSArray *runs = [han matchesInString:value options:0 range:NSMakeRange(0, value.length)];
+            CGFloat inset = width * .067;
+            for (int size = row ? 112 : 116; size >= 76; size -= 4) {
+                auto *font = [NSFont fontWithName:family size:size]
+                                 ?: [NSFont systemFontOfSize:size weight:NSFontWeightSemibold];
+                auto *line = [[NSMutableAttributedString alloc]
+                    initWithString:value
+                        attributes:@{
+                            NSFontAttributeName : font,
+                            NSForegroundColorAttributeName : NSColor.whiteColor,
+                            NSParagraphStyleAttributeName : style,
+                            NSKernAttributeName : @(size * (row ? .126 : .057))
+                        }];
+                auto *cjk = [NSFont fontWithName:row ? @"PingFangSC-Medium" : @"PingFangSC-Semibold"
+                                            size:size * .9];
+                if (cjk)
+                    for (NSTextCheckingResult *match in runs) {
+                        [line addAttribute:NSFontAttributeName value:cjk range:match.range];
+                        [line addAttribute:NSKernAttributeName value:@(size * .104) range:match.range];
+                    }
+                NSSize measured = line.size;
+                if (measured.width > width - 2 * inset && size > 76)
                     continue;
-                [value drawInRect:NSMakeRect(100, (stripH - measured.height) * .5, width - 200,
-                                             ceil(measured.height) + 2)
-                    withAttributes:attrs];
+                [line drawInRect:NSMakeRect(inset, (stripH - measured.height) * .5, width - 2 * inset,
+                                            ceil(measured.height) + 2)];
                 break;
             }
             [NSGraphicsContext restoreGraphicsState];
@@ -491,7 +508,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 43 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 48 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

@@ -21,6 +21,7 @@ type concertPart struct {
 type wallCue struct{ start, look int }
 type cameraKey struct{ start, pose int }
 type arrangement struct {
+	cuts    []concertCut
 	steps   []footsteps
 	bursts  []burstCue
 	walls   []wallCue
@@ -275,6 +276,7 @@ func concertWallLook(cue int, density float32, prev int) int {
 func (r *arrangement) directVideo() {
 	s := r.score
 	r.route = nil
+	r.directCuts()
 	r.walls = []wallCue{{0, r.parts[0].cue}}
 	// Require two sustained bars away from the held baseline. Never cut on
 	// just a lyric boundary, camera change or a transient drum fill.
@@ -321,7 +323,7 @@ func (r *arrangement) directVideo() {
 	}
 }
 
-func (r *arrangement) videoAt(frame *concertFrame, index int) {
+func (r *arrangement) videoAt(frame *concertFrame, index, manual int) {
 	s := r.score
 	phase := s.Points[index].Phase
 	k := sort.Search(len(r.walls), func(i int) bool { return r.walls[i].start > index }) - 1
@@ -330,11 +332,10 @@ func (r *arrangement) videoAt(frame *concertFrame, index int) {
 	frame[34] = clamp01((phase - s.Points[w.start].Phase) / 4)
 	n := sort.Search(len(r.route), func(i int) bool { return r.route[i].start > index }) - 1
 	a, b := r.route[n], r.route[min(n+1, len(r.route)-1)]
-	// Cut to the apron on a phrase boundary. Interpolating the full
-	// distance from the stands would pass through the central sculpture.
-	// The timed-lyrics rail overrides this in concertView.
-	if frame[8] == 0 && n%6 == 2 && b.start > a.start {
-		frame[8] = 10
+	frame[8] = float32(manual)
+	if manual == 0 && len(r.cuts) > 0 {
+		i := sort.Search(len(r.cuts), func(i int) bool { return r.cuts[i].index > index }) - 1
+		frame[8] = float32(r.cuts[max(i, 0)].camera)
 	}
 	frame[35], frame[36] = float32(a.pose), float32(b.pose)
 	frame[37] = clamp01((phase - s.Points[a.start].Phase) / max(1, s.Points[b.start].Phase-s.Points[a.start].Phase))
@@ -371,7 +372,7 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 		r.bursts[i-1].apply(&frame, pos)
 	}
 	if motion == 2 {
-		r.videoAt(&frame, s.Index(pos))
+		r.videoAt(&frame, s.Index(pos), pref.Camera)
 	}
 	frame[roofChannel] = concertRoof(s.BPM)
 	// Fade in the new bank during beat one. Lookups remain deterministic on seek.

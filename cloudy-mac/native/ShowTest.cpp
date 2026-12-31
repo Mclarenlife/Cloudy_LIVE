@@ -51,7 +51,7 @@ int main() {
         if (std::abs(v.point.x) < .5f && v.point.z < -34 && v.point.y > 5)
             performers.insert(3);
     }
-    assert(performers.size() == 3);
+    assert(performers.size() == 1 && performers.count(3));
     for (bool bass : {true, false}) {
         Strings instrument(stage, bass);
         assert(instrument.along.x > .9f);
@@ -81,9 +81,46 @@ int main() {
         }
     }
     assert(frozen > 1000);
+    // Moving instruments must follow their player's body, even during flight.
+    auto center = [](const Mesh &m, bool bass) {
+        V sum{};
+        float count = 0;
+        for (const auto &v : m.vertices)
+            if (v.data.x == 5 && bool(v.data.w) == bass) {
+                sum += v.point;
+                count++;
+            }
+        assert(count > 40);
+        return sum / count;
+    };
+    playing.motion = 2;
+    playing.bassJump = .475f;
+    playing.guitarJump = 1;
+    Performance airborne(playing);
+    assert(center(airborne, true).y > center(instrumental, true).y + .19f);
+    assert(center(airborne, false).y < center(instrumental, false).y + .15f);
+    playing.distance = 17;
+    auto microphone = [&]() {
+        Performance pose(playing);
+        float highest = 0;
+        for (const auto &v : pose.vertices)
+            if (std::abs(v.point.x) < 2.4f && v.color.x > .86f)
+                highest = std::max(highest, v.point.y);
+        return highest;
+    };
+    float mouth = microphone();
+    playing.invite = 1;
+    assert(microphone() > mouth + .08f);
+
     float loop = runway().distance.back();
     assert(length(runway().at(0) - runway().at(loop)) < .001f);
     for (int i = 1; i <= 160; i++) {
+        playing.motion = 2;
+        playing.stride = i < 110 ? 1 : 0;
+        playing.invite = i >= 120 ? .95f : 0;
+        playing.intensity = 1;
+        playing.bassJump = i / 160.f;
+        playing.guitarJump = 1 - i / 160.f;
         playing.distance = loop * i / 160;
         playing.beat += .142f;
         playing.cycles += .085f;

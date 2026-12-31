@@ -51,7 +51,7 @@ inline void Mesh::band() {
     for (float d : {-1.f, 1.f}) {
         riser({d * 6.45f, 2.12f, -30.3f}, 3.65f, .33f, 2.75f);
         const bool bass = d < 0;
-        Strings(*this, bass).build();
+
         // Left DB 751 / DB 410, right JCM800 / slanted 1960A.
         V base{8.32f * d, 1.8f, -32.45f};
         float w = bass ? 1.45f : 1.72f, h = bass ? 1.42f : 1.73f;
@@ -112,37 +112,29 @@ inline void Mesh::band() {
         unit(-hw * .5f + .119f, top + .162f, .373f, .038f, .035f, .019f, {2, .055f, .008f});
     }
     const V mapleStick{.99f, .551f, .199f};
-    auto player = [&](V o, float d, bool seated, V cloth) {
-        V X{d, 0, 0};
-        float seat = seated ? .36f : d > 0 ? .042f : 0;
-        V hip = o + Y * (1.18f - seat), shoulder = hip + Y * .77f + Z * .09f;
+    // The drummer stays on the riser. Both standing players are posed
+    // together with their instruments in Performance.
+    V kit{0, 3.43f, -35.21f};
+    {
+        const V X{1, 0, 0}, cloth{.17f, .038f, .026f};
+        V hip = kit + Y * .82f, shoulder = hip + Y * .77f + Z * .09f;
         for (float s : {-1.f, 1.f}) {
-            V foot = o + X * s * (seated ? .45f : .36f) + Z * (seated ? .52f : s * .20f) + Y * .095f;
-            V knee = seated ? foot + Y * .69f : mix(foot, hip, .48f) + X * s * .097f + Z * .085f;
+            V foot = kit + X * s * .45f + Z * .52f + Y * .095f, knee = foot + Y * .69f;
             bar(hip + X * s * .13f, knee, .116f, ink);
             bar(knee, foot, .088f, ink);
-            bar(mix(knee, foot, .07f), mix(knee, foot, .125f), .094f, d > 0 ? leather : skin * .37f);
             shell(knee, {.106f, .109f, .105f}, ink);
             shell(foot + Z * .067f, {.113f, .104f, .204f}, ink);
             shell(foot + Z * .068f - Y * .058f, {.112f, .037f, .211f}, ivory);
         }
         shell(hip, {.253f, .161f, .162f}, ink);
-        Artist player{*this, seated ? Role::Drums : d < 0 ? Role::Bass : Role::Guitar, {1, 0, 0}, Z};
+        Artist player{*this, Role::Drums, X, Z};
         player.outfit(hip, shoulder);
-        if (!seated) {
-            V button = Strings(*this, d < 0).pt(.24f, .176f, .008f);
-            V anchor = shoulder + V{.207f, .007f, .113f};
-            face(anchor, anchor + V{.09f, 0, 0}, button + V{.08f, 0, 0}, button, ink, Musician);
-            bar(shoulder + V{-.253f, -.056f, .1f}, Strings(*this, d < 0).pt(-.33f, .01f, 0), .034f, ink);
-        }
         V head = shoulder + Y * .327f + Z * .063f;
         bar(shoulder, head, .089f, skin);
-        F nod{4, 0, 0, o.x};
+        F nod{4, 0, 0, 0};
         player.head(head, nod);
-        if (seated) {
-            for (float s : {-1.f, 1.f})
-                shell(head + V{s * .17f, -.018f, 0}, {.063f, .104f, .086f}, ink, nod);
-        }
+        for (float s : {-1.f, 1.f})
+            shell(head + V{s * .17f, -.018f, 0}, {.063f, .104f, .086f}, ink, nod);
         auto arm = [&](float side, V elbow, V hand, F gesture) {
             V root = shoulder + X * (side * .317f) - Y * .063f;
             shell(root, {.119f, .117f, .126f}, skin);
@@ -152,21 +144,15 @@ inline void Mesh::band() {
             bar(mix(elbow, hand, .62f), mix(elbow, hand, .81f), .072f, cloth, gesture);
             shell(hand, {.10f, .104f, .103f}, skin, gesture);
         };
-        if (seated) {
-            for (float s : {-1.f, 1.f}) {
-                V elbow = shoulder + X * (s * .52f) - Y * .32f + Z * .135f,
-                  hand = elbow - X * (s * .15f) + Z * .394f + Y * .293f;
-                F stroke{s < 0 ? 1.f : 2.f, elbow.y, elbow.z, 0};
-                arm(s, elbow, hand, stroke);
-                bar(hand - Z * .09f, hand + Z * .472f + Y * .531f - X * (s * .034f), .017f, mapleStick,
-                    stroke);
-            }
+        for (float s : {-1.f, 1.f}) {
+            V elbow = shoulder + X * (s * .52f) - Y * .32f + Z * .135f,
+              hand = elbow - X * (s * .15f) + Z * .394f + Y * .293f;
+            F stroke{s < 0 ? 1.f : 2.f, elbow.y, elbow.z, 0};
+            arm(s, elbow, hand, stroke);
+            bar(hand - Z * .09f, hand + Z * .472f + Y * .531f - X * (s * .034f), .017f, mapleStick,
+                stroke);
         }
-    };
-    player({-6.45f, 2.12f, -30.3f}, -1, false, {.03f, .107f, .13f});
-    player({6.45f, 2.12f, -30.3f}, 1, false, ink);
-    V kit{0, 3.43f, -35.21f};
-    player(kit, 1, true, {.17f, .038f, .026f});
+    }
     auto drum = [&](V o, V axis, float r, float depth) {
         V rim = o + axis * depth * .5f;
         rod(o - axis * depth * .5f, rim, r, {.30f, .025f, .033f}, Musician, {}, 18);
