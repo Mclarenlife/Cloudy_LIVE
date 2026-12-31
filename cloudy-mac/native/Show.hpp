@@ -4,31 +4,34 @@ namespace live {
 struct Frame {
     float time, kick, power, beat, low, mid, high, lift;
     float camera, quality, motion, palette;
+    float cue, previous, blend, drive, spark, width, age, seed;
+    float screen, lights, soft, fixture;
 };
 
 struct Shot {
-    V eye, aim, hue;
+    V eye, aim, hue, accent;
+    float blend;
     float fov;
     Shot(const Frame &f) {
         float t = f.time;
         float drift = f.motion == 2 ? sinf(t * .17f) : 0;
         int cam = int(f.camera);
         if (!cam && f.motion == 2) {
-            static const int cut[] = {1, 3, 2, 4, 1, 5, 3, 2};
+            static const int cut[] = {1, 3, 2, 1, 4, 3, 5, 1};
             cam = cut[int(f.beat / 16) % 8];
         }
         aim = {0, 7, -6};
-        fov = 46;
+        fov = 43;
         switch (cam) {
         case 2:
-            eye = {-12 + drift * 3, 2.6f, 24};
+            eye = {-12 + drift * 3, 2.39f, 24};
             aim = {0, 8, 0};
             fov = 49;
             break;
         case 3:
-            eye = {37 + drift * 7, 28, 53};
+            eye = {31 + drift * 12, 25 + drift * 5, 56};
             aim = {0, 4, -4};
-            fov = 52;
+            fov = 49;
             break;
         case 4:
             eye = {-12 + drift * 7, 74, 17};
@@ -41,104 +44,198 @@ struct Shot {
             fov = 52;
             break;
         default:
-            eye = {-6 + drift * 7, 13 + 3 * drift, 51 - 3 * drift};
+            eye = {-3 + drift * 8, 10 + 4 * drift, 52 - 5 * drift};
             break;
         }
-        V red{1, .025f, .005f}, ice{.11f, .39f, 1}, violet{.68f, .051f, 1};
-        switch (int(f.palette)) {
-        case 1:
-            hue = red;
-            break;
-        case 2:
-            hue = ice;
-            break;
-        case 3:
-            hue = violet;
-            break;
-        default:
-            hue = mix(red, mix(violet, ice, f.high), .5f - .5f * cosf(t * .095f));
-            break;
+        // Spectral energy colours the highlights independently from the back wall.
+        static constexpr V primary[] = {{1, .074f, .008f}, {.035f, .29f, 1},  {1, .014f, .13f},
+                                        {.34f, .031f, 1},  {1, .045f, .002f}, {.011f, .40f, .64f}};
+        static constexpr V secondary[] = {{1, .51f, .14f},  {.015f, 1, .68f}, {.066f, .42f, 1},
+                                          {1, .094f, .53f}, {1, .53f, .062f}, {.67f, .63f, 1}};
+        blend = f.blend * f.blend * (3 - 2 * f.blend);
+        int from = int(f.previous), to = int(f.cue);
+
+        hue = mix(primary[from], primary[to], blend);
+        accent = mix(secondary[from], secondary[to], blend);
+        if (int(f.palette) == 1) {
+            hue = primary[4];
+            accent = secondary[4];
         }
+        if (int(f.palette) == 2) {
+            hue = primary[1];
+            accent = {.41f, .84f, 1};
+        }
+        if (int(f.palette) == 3) {
+            hue = primary[3];
+            accent = secondary[3];
+        }
+        hue = mix(hue, accent, .11f * f.high + .06f * f.width);
     }
 };
 
-// Camera-facing cones have a narrow hot core and a long soft tail. Depth
-// testing keeps them behind the sculpture and the near tiers of spectators.
+constexpr int maxAirQuads = 896;
+
+// The narrow and broad ends carry radius as a varying. Dividing transverse
+// distance by the interpolated radius keeps the core centred on both triangles.
 inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
-    float t = f.time, k = f.kick, e = f.power;
-    V white{.84f, .91f, 1};
+    const float t = f.time, b = f.beat, e = f.drive, k = f.kick, a = f.spark;
+    const V white{.79f, .88f, 1}, warm{1, .75f, .49f};
+    const V tint = shot.hue, edge = shot.accent;
     auto sprite = [&](V o, float w, float h, V color, float mode, float seed) {
         V eye = normalize(shot.eye - o), x = normalize(cross(eye, V{0, 1, 0})), y = cross(x, eye);
-        auto v = [&](float u, float a) {
-            return Vertex{o + x * u * w + y * a * h, F{color, mode}, {u, a, seed, 0}};
+        auto v = [&](float u, float v) {
+            return Vertex{o + x * u * w + y * v * h, F{color, mode}, {u, v, seed, 0}};
         };
         out.quad(v(-1, -1), v(1, -1), v(1, 1), v(-1, 1));
     };
-    auto beam = [&](V a, V b, float width, V color, float seed) {
-        V n = normalize(cross(b - a, shot.eye - a));
-        float base = std::min(.18f, width * .24f);
-        auto v = [&](float x, float y) {
-            return Vertex{(y ? b : a) + n * x * (y ? width : base), F{color, 0}, {x, y, seed, 0}};
+    auto beam = [&](V start, V end, float radius, V color, float seed) {
+        V axis = end - start, normal = cross(axis, shot.eye - start);
+        if (dot(normal, normal) < .00001f)
+            return;
+        normal = normalize(normal);
+        float base = std::min(.13f, radius * .51f);
+        auto v = [&](float side, float y) {
+            float r = y ? radius : base;
+            return Vertex{(y ? end : start) + normal * (side * r), F{color, 0}, {side * r, y, seed, r}};
         };
         out.quad(v(-1, 0), v(1, 0), v(1, 1), v(-1, 1));
     };
-    float fan = .5f + .5f * cosf(t * .46f);
-    // Breathe in groups of four bars. Open the fan on an energy rise.
-    float phrase = .5f - .5f * cosf(f.beat * pi / 8);
-    float amp = .18f + .38f * e + .51f * k + .18f * phrase;
-    float gate = .28f + .72f * phrase;
+    const float sway = sinf(.49f * b + f.seed * 6), tilt = sinf(.26f * b + .4f);
+    // Each bank has a physical origin at the sides of the stage, the runway
+    // or the circular turntable. Change the fixture count at musical boundaries.
+    int level = int(std::min(3.f, floorf(f.fixture * 4 + .5f)));
+    auto bank = [&](int look, float weight) {
+        if (weight < .006f)
+            return;
+        float intensity = weight * (.14f + .74f * e + .39f * k + .11f * a) * (1 - .21f * f.soft);
+        auto lamp = [&](V o, V aim, float size, V color, int id) {
+            beam(o, aim, size, color * intensity, id);
+            sprite(o, .99f, .73f, color * (2.7f * intensity), 2, 0);
+        };
+        // The footprint of the sweeping fixtures also lights a stripe of the pit.
+        for (float s : {-1.f, 1.f}) {
+            if (look == 0 || look == 3) {
+                int n = look == 0 ? 5 : 19;
+                for (int i = 0; i < n; i++) {
+                    float u = float(i) / (n - 1);
+                    if (look == 3 && (i < 3 - level || i >= n - 3 + level))
+                        continue;
+                    V o{s * (4 + u * 30), 2.36f, -30};
+                    V end = look == 0
+                                ? V{o.x + s * tilt * 6, 47, -21 + 4 * sway}
+                                : V{-o.x * (.38f + .65f * tilt), 35 + 12 * e, 9 + u * 22 + sway * 7};
+                    lamp(o, end, look == 0 ? 1.34f : 1.65f, mix(edge, white, .56f) * (.44f + .24f * u),
+                         i);
+                }
+            }
+            if (look == 1 || look == 2 || look == 4 || look == 5) {
+                int n = (look == 4 ? 14 : look == 2 ? 10 : 6) + 6;
+                for (int i = 0; i < n; i++) {
+                    if (i < 3 - level || i >= n - 3 + level)
+                        continue;
+                    float u = float(i) / (n - 1), phase = b * .42f + u * 3;
+                    V o{s * (26 + u * 10), 2.38f, -30};
+                    V end;
+                    if (look == 1) {
+                        o = {s * 24, 5 + u * 17, -34.3f};
+                        end = o + V{-s * (39 + 19 * tilt), 4 + 11 * sway, 73};
+                    } else if (look == 2) {
+                        o = {s * 24, 5 + u * 17, -34.3f};
+                        end = {-s * (48 + 24 * u + 16 * sway), 10 + 43 * (1 - u) + 9 * tilt,
+                               46 + f.width * 13};
+                    } else if (look == 4) {
+                        end = {s * (-37 + 119 * u + 12 * sway), 29 + 29 * sinf(u * pi) + 14 * tilt,
+                               53 - u * 17};
+                    } else {
+                        end = {s * (14 + 48 * cosf(phase)), 30 + 20 * sinf(phase), 48};
+                    }
+                    float gate = .64f + .36f * cosf(phase * 2 + s * 1.1f);
+                    V color = mix(white, edge, look == 4 ? .08f : .28f + .32f * u);
+                    lamp(o, end, 1.11f + f.width * 1.34f + u * .47f, color * gate * .86f, 23 + i);
+                    if ((look == 2 || look == 4) && i % 3 == 0 && level >= 1)
+                        beam(o, end + V{0, -7, 0}, .105f, tint * (intensity * (1.3f + f.high + 2 * a)),
+                             2);
+                }
+            }
+            if (look == 4 || look == 3) {
+                for (int i = 0; i < 10; i++) {
+                    float u = i / 9.f;
+                    V o{s * (3 + 17 * u), 23.8f - 9 * u * u, -39.5f};
+                    lamp(o, {s * (65 * u - 32), 39 + 9 * sway, 57}, 2.15f, white * .48f, i);
+                }
+            }
+            if (look == 2 || look == 3 || look == 5) {
+                for (int j = -13; j <= 13; j++) {
+                    if (abs(j) < 4)
+                        continue;
+                    float step = .5f + .5f * cosf(j * .49f - b * 1.6f + s);
+                    if (step < .42f)
+                        continue;
+                    V o{s * 2.63f, 1.86f, j * 2.f};
+                    lamp(o, o + V{s * (2 + tilt * 2), 3 + step * (5 + 10 * f.lift), 1}, .54f,
+                         mix(tint, edge, step) * (step - .42f) * 1.5f, j);
+                }
+            }
+        }
+        int n = look == 0 ? 14 : look == 1 ? 8 : look == 4 ? 36 : 22;
+        for (int j = 0; j < n; j++) {
+            float u = 2 * pi * j / n;
+            V dir{cosf(u), 0, sinf(u)}, o = dir * 6.7f + V{0, 2.05f, 0};
+            float twist = look == 5 ? 1.25f + .31f * sway : .16f * tilt;
+            V ray{cosf(u + twist), 0, sinf(u + twist)};
+            float r = look == 0   ? 5
+                      : look == 1 ? 23
+                      : look == 2 ? 12
+                      : look == 3 ? 1
+                      : look == 4 ? 7 + tilt * 4
+                                  : 17;
+            float chase = .5f + .5f * cosf(u * 3 - b * 1.56f);
+            V end = ray * r + V{0, look == 1 ? 13.f : 36 + 9 * tilt + 6 * f.lift, 0};
+            V c = mix(white, edge, .17f) * (.22f + chase * .42f);
+            lamp(o, end, look == 1 ? 1.8f : .66f, c, j + 53);
+        }
+        if (look == 2 || look == 4 || look == 5) {
+            V laser{0, 14, .6f};
+            for (int j = -3; j <= 3; j++)
+                beam(laser, {(-34 + 24 * sway) + j * 2.5f, 6 + 4 * tilt + float(j), 63}, .062f,
+                     mix(warm, edge, .44f) * intensity * (1 + f.high + a), j);
+            sprite(laser, 1, .33f, edge * intensity * 2, 2, 0);
+        }
+    };
+    if (f.lights >= 1 && f.lights <= 6)
+        bank(int(f.lights) - 1, 1);
+    else if (f.cue == f.previous)
+        bank(int(f.cue), 1);
+    else {
+        bank(int(f.previous), 1 - shot.blend);
+        bank(int(f.cue), shot.blend);
+    }
+    // Layers of ground fog spill out from the turntable and the back wall.
     for (float s : {-1.f, 1.f}) {
-        for (int j = 0; j < 18; j++) {
-            float u = j / 17.f;
-            V a{s * (15 + u * 20), 2.2f, -29};
-            V b{s * (63 * u - 22 + 30 * s * sinf(.43f * t)), 26 + u * 28 + fan * 14, 32 + 15 * u};
-            V color = mix(white, shot.hue, .14f + .38f * fan) * amp;
-            beam(a, b, 1.1f + u * 1.5f, color * (.29f + .3f * gate), j);
-            sprite(a, 1.6f, 1.3f, color * 4, 2, 0);
+        for (int i = 0; i < 8; i++) {
+            V o{s * (2 + i * 4.5f), 3.1f, -28 + 3 * cosf(t * .22f + i)};
+            sprite(o, 10, 5 + i % 3, mix(tint, edge, .23f) * (.51f + .57f * f.low), 1, i * 4 + s);
         }
-        for (int j = 0; j < 13; j++) {
-            float u = j / 12.f;
-            V a{s * 24, 22 - u * 16, -34};
-            V b{-s * (50 + u * 21), 8 + u * 34 + 14 * fan, 34 - 16 * fan};
-            beam(a, b, 2.1f, white * gate * (.15f + .22f * e + .24f * k), j + 20);
-            if (j % 2 == 0)
-                beam(a, b + V{0, -5, 0}, .091f, (shot.hue + white * .08f) * (1.4f + f.high * 4), j);
-            sprite(a, 1.4f, 1.25f, white * 1.45f, 2, 0);
-        }
-        for (int j = -13; j <= 13; j++) {
-            V a{s * 2.66f, 1.9f, j * 2.f};
-            float chase = .5f + .5f * cosf(j * .49f - t * 2.9f);
-            V color = mix(shot.hue, trim, .37f);
-            beam(a, a + V{s * fan * 2, 3 + chase * (7 + 13 * f.lift), .45f}, .56f,
-                 color * (chase * .45f + .14f + k * .53f), j);
-            sprite(a, .74f, .64f, color * (chase + 1), 2, 0);
-        }
-        for (int i = 0; i < 6; i++) {
-            V o{s * (6 + i * 5.f), 3, -28 + 2 * cosf(t * .45f + i)};
-            sprite(o, 12, 7, (shot.hue + white * .14f) * (.35f + .4f * f.low), 1, i * 6);
+        for (int i = 0; i < 8; i++) {
+            float u = i * .41f + t * .043f;
+            V o{s * (8 + 2 * sinf(u * 6)) * sinf(u), 2.45f, cosf(u) * 7.5f};
+            sprite(o, 5 + i % 3, 2.6f + f.low * 1.3f,
+                   mix(V{.16f, .18f, .48f}, edge, .18f) * (.54f + e * .53f), 1, i * 7 + s);
         }
         for (int i = 0; i < 4; i++) {
-            V o{s * (3 + i * 4.f), 2.65f, -1 + 3 * sinf(t * .31f + i)};
-            sprite(o, 11, 4.4f, V{.17f, .14f, .52f} * (.41f + .65f * e), 1, 18 + i * 2);
+            V o{s * (9 + 10.f * i), 6 + 2.f * (i % 2), -25 + 3 * tilt};
+            sprite(o, 14, 12, mix(tint, white, .44f) * (.125f + .15f * e), 1, 79 + i);
+        }
+        // Expanding short plumes on an energy release, not every drum hit.
+        if (f.soft == 0 && f.cue != f.previous && f.age < 4 && (int(f.cue) == 4 || int(f.cue) == 2) &&
+            level >= 2) {
+            float pressure = sinf(pi * f.age / 4);
+            for (int i = 0; i < 6; i++) {
+                float h = 2 + f.age * (1.8f + e);
+                V o{s * (5.f + i * 5.6f), 1.95f + h * .74f, -28};
+                sprite(o, 1.2f + f.age * .81f, h, mix(white, edge, .36f) * (pressure * 1.9f), 3, i);
+            }
         }
     }
-    for (int i = 0; i < 36; i++) {
-        float u = i * pi / 18;
-        V a{6.7f * cosf(u), 1.98f, 6.7f * sinf(u)};
-        float chase = .5f + .5f * cosf(u * 4 - t * 3);
-        beam(a, a + V{cosf(u) * fan * 4, 16 + 8 * fan + 5 * k, sinf(u) * fan * 4}, .67f,
-             white * (.11f + chase * .26f + .48f * k), i + 33);
-        sprite(a, .92f, .8f, white * (chase + 1), 2, 0);
-    }
-    for (int j = -5; j <= 5; j++) {
-        V a{j * 3.8f, 21 - .028f * j * j * 14, -39};
-        beam(a, a + V{j * 4.f, 28 + 10 * sinf(t * .6f + j * .2f), 59}, 2.3f,
-             white * (.19f + .31f * k + f.mid * .2f), float(j));
-        sprite(a, 1.85f, 1.5f, (shot.hue + white * .34f) * 2, 2, 0);
-    }
-    V laser{0, 14, .7f};
-    V target{56 * sinf(.57f * t), 10 + 6 * sinf(.84f * t), 58};
-    beam(laser, target, .062f, trim * (1.25f + f.high), 0);
-    sprite(laser, 1.2f, .52f, trim * 2, 2, 0);
 }
 } // namespace live

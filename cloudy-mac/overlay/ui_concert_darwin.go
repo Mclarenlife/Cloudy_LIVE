@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -13,19 +12,19 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"github.com/nya-owo/cloudy/internal/music"
-	"github.com/nya-owo/cloudy/internal/player"
 )
 
 type concertPreferences struct {
-	Camera   int
-	Palette  int
-	Quality  int // zero means default
-	Captions bool
-	Soft     bool
+	Camera         int
+	Palette        int
+	Screen, Lights int
+	Quality        int // zero means default
+	Captions       bool
+	Soft           bool
 }
 type concertHost struct {
 	view          uintptr
-	draw          func(uintptr, *[12]float32)
+	draw          func(uintptr, *concertFrame)
 	hide, release func(uintptr)
 }
 
@@ -58,98 +57,6 @@ func (h *concertHost) close() {
 		h.release(h.view)
 		h.view = 0
 	}
-}
-
-// The envelope is reset on a seek or track change. Timings are in audible
-// media seconds, independent of the monitor's frame rate and playback rate.
-type conductor struct {
-	track                  music.TrackKey
-	prev                   time.Duration
-	power, low, kick, lift float32
-	nextWave               time.Duration
-	beat                   float64
-}
-
-func (d *conductor) read(p *player.Player, pref concertPreferences, motion int) [12]float32 {
-	pos := p.Position()
-	tr := p.Current()
-	if tr == nil {
-		return [12]float32{}
-	}
-	dt := (pos - d.prev).Seconds()
-	if tr.Key() != d.track || dt < 0 || dt > .45 {
-		*d = conductor{track: tr.Key()}
-		dt = 0
-	}
-	d.prev = pos
-	levels, ok := p.Levels()
-	band := func(bins []float32) float32 {
-		var total float32
-		for _, v := range bins {
-			total += v * v
-		}
-		return clamp01(float32(math.Sqrt(float64(total)/float64(len(bins)))) * 1.6)
-	}
-	lo, mid, hi := band(levels[:6]), band(levels[6:16]), band(levels[16:])
-	if an, valid := p.Analysis(); valid && ok {
-		lo = max(lo, an.Low)
-		hi = max(hi, band(an.R[44:]))
-	}
-	if !ok {
-		lo, mid, hi = .36, .4, .28
-	}
-	instant := lo*.5 + mid*.35 + hi*.15
-	if dt <= 0 {
-		d.power = instant
-	} else {
-		d.power = lerp(d.power, instant, float32(1-math.Exp(-dt*4)))
-	}
-	d.kick = max(d.kick*float32(math.Exp(-dt*8)), clamp01((lo-d.low)*3))
-	d.low = lo
-	bpm, confidence, heard := p.AnalysisBPM()
-	if !heard || confidence < .2 {
-		bpm = 108
-	}
-	if elapsed, recent := p.AnalysisSinceBeat(); recent && heard && confidence >= .2 {
-		d.kick = max(d.kick, float32(math.Exp(-elapsed.Seconds()*9))*lo)
-	}
-	if !ok || dt == 0 {
-		d.kick = 0
-	}
-	if pos >= d.nextWave && p.Duration() > 0 {
-		d.nextWave = pos + 400*time.Millisecond
-		wave, n := p.Wave()
-		i := int(float64(pos) / float64(p.Duration()) * player.WaveBuckets)
-		d.lift = 0
-		if i >= 2 && i+4 < n {
-			before := wave[i-2] + wave[i-1] + wave[i]
-			after := wave[i+2] + wave[i+3] + wave[i+4]
-			d.lift = clamp01((after - before) / (.025 + before))
-		}
-	}
-	// Integrate tempo changes so an updated estimate never jumps several shots.
-	if dt == 0 && d.beat == 0 {
-		d.beat = pos.Seconds() * bpm / 60
-	}
-	d.beat += dt * bpm / 60
-	beat := float32(d.beat)
-	t := float32(pos.Seconds())
-	camera := pref.Camera
-	if motion < 2 {
-		t, beat = 0, 0
-		if camera == 5 {
-			camera = 1
-		}
-		d.kick, d.lift = 0, 0
-		if motion == 0 {
-			d.power, lo, mid, hi = .4, .36, .4, .28
-		}
-	}
-	if pref.Soft {
-		d.kick = 0
-		d.lift = 0
-	}
-	return [12]float32{t, d.kick, d.power, beat, lo, mid, hi, d.lift, float32(camera), float32(pref.Quality + 1), float32(motion), float32(pref.Palette)}
 }
 
 func (a *app) concertView() {
@@ -260,7 +167,9 @@ func (a *app) concertMenu() {
 		}
 		a.menuBelow(b, false, [][]menuAction{{
 			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台"),
-			choose("灯光", &pref.Palette, 0, "自动变色", "熔金", "冰蓝", "紫罗兰"),
+			choose("配色", &pref.Palette, 0, "随乐段变化", "熔金", "冰蓝", "紫罗兰"),
+			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "万花镜", "日冕", "声浪"),
+			choose("灯阵", &pref.Lights, 0, "跟随音乐", "垂直光幕", "平行扫光", "交叉矩阵", "收束天幕", "全场扇形", "螺旋追光"),
 			choose("画质", &pref.Quality, -1, "节能", "标准", "精细"),
 		}, {
 			{label: "显示歌词", checked: pref.Captions, do: func() { pref.Captions = !pref.Captions; a.settings.save() }},

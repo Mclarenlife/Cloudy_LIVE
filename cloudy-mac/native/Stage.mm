@@ -97,8 +97,9 @@ struct Concert {
         bowl.stadium();
         stage.init(e, scene, solid, bowl);
         Mesh shafts;
-        Frame first{};
-        direct(shafts, first, Shot(first));
+        // Preallocate the common quad index pattern. Only submit the active prefix.
+        for (int i = 0; i < maxAirQuads; i++)
+            shafts.quad({}, {}, {}, {});
         air.init(e, scene, haze, shafts);
     }
     void draw(Frame f, uint32_t w, uint32_t h) {
@@ -108,7 +109,7 @@ struct Concert {
         view->setViewport({0, 0, w, h});
         BloomOptions glow;
         glow.enabled = true;
-        glow.strength = .136f;
+        glow.strength = .154f;
         glow.levels = f.quality == 0 ? 4 : 6;
         glow.resolution = f.quality == 0 ? 192 : 360;
         view->setBloomOptions(glow);
@@ -118,11 +119,23 @@ struct Concert {
         F pulse{f.time, f.kick, f.power, f.beat};
         stage.params()->setParameter("pulse", pulse);
         stage.params()->setParameter("bands", F{f.low, f.mid, f.high, f.lift});
-        stage.params()->setParameter("hue", F{shot.hue, 1});
+        stage.params()->setParameter("hue", F{shot.hue, f.drive});
+        stage.params()->setParameter("accent", F{shot.accent, f.spark});
+        float screen = f.screen > 0 && f.screen <= 6 ? f.screen - 1 : -1;
+        stage.params()->setParameter("show", F{screen < 0 ? f.previous : screen,
+                                               screen < 0 ? f.cue : screen, shot.blend, f.soft});
+        stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
         stage.params()->setParameter("eye", F{shot.eye, 1});
         air.params()->setParameter("pulse", pulse);
         Mesh beams;
+        beams.vertices.reserve(maxAirQuads * 4);
+        beams.indices.reserve(maxAirQuads * 6);
         direct(beams, f, shot);
+        auto &rm = engine->getRenderableManager();
+        auto count = std::min(beams.indices.size(), size_t(maxAirQuads) * 6);
+        beams.vertices.resize(count / 6 * 4);
+        rm.setGeometryAt(rm.getInstance(air.entity), 0, RenderableManager::PrimitiveType::TRIANGLES,
+                         air.vb, air.ib, 0, count);
         air.vb->setBufferAt(*engine, 0, buffer(beams.vertices));
         renderer->render(view);
         renderer->endFrame();
@@ -206,7 +219,7 @@ extern "C" void *CLCreate() {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 12 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 24 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

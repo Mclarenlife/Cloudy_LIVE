@@ -44,3 +44,74 @@ func TestConcertControls(t *testing.T) {
 		}
 	}
 }
+
+// Identical time and tempo must not produce an identical show for every mix.
+func TestConcertCuesFollowAudio(t *testing.T) {
+	tests := []struct {
+		name   string
+		sample concertAudio
+		want   int
+	}{
+		{"silence", concertAudio{}, 0},
+		{"wide pads", concertAudio{loud: .66, width: .85, low: .13, mid: .38, high: .36}, 1},
+		{"bass groove", concertAudio{loud: .69, low: .8, mid: .22, high: .1}, 2},
+		{"voice", concertAudio{loud: .68, low: .21, mid: .71, high: .49}, 5},
+	}
+	for _, tc := range tests {
+		var d conductor
+		d.reset(music.TrackKey{}, 0)
+		for n := 0; n < 80; n++ {
+			d.advance(tc.sample, 1./30)
+		}
+		if d.cue != tc.want {
+			t.Errorf("%s got cue %d want %d", tc.name, d.cue, tc.want)
+		}
+	}
+	var d conductor
+	d.reset(music.TrackKey{}, 0)
+	for n := 0; n < 900; n++ {
+		d.advance(concertAudio{}, 1./30)
+	}
+	if d.cue != 0 || d.drive != 0 {
+		t.Error("sustained silence should not cycle the rig")
+	}
+}
+
+func TestConcertPhraseAndSeek(t *testing.T) {
+	var d conductor
+	d.reset(music.TrackKey{}, 0)
+	firstPeak := false
+	for n := 0; n < 640; n++ {
+		s := concertAudio{loud: .23, low: .1, mid: .2, high: .05, bpm: 120}
+		if n >= 105 {
+			s.loud = .96
+			s.low = .68
+			s.mid = .53
+			s.high = .49
+		}
+		if n >= 105 && n%15 == 0 {
+			s.onset = 1
+			s.synced = true
+		}
+		lastCut, prev := d.lastCut, d.cue
+		d.advance(s, 1./30)
+		if d.cue != prev && d.beat-lastCut < 3.85 {
+			t.Fatal("unstable cue")
+		}
+		if d.cue == 4 && n < 200 {
+			firstPeak = true
+		}
+	}
+	if !firstPeak {
+		t.Fatal("no fan on the first big rise")
+	}
+	d.kick, d.lift, d.spark = 1, 1, 1
+	f := d.frame(time.Second, concertPreferences{Soft: true, Screen: 4, Lights: 2}, 2)
+	if f[1] != 0 || f[7] != 0 || f[16] != 0 || f[20] != 4 || f[21] != 2 || f[22] != 1 {
+		t.Fatal("manual overrides or flash reduction lost")
+	}
+	d.reset(music.TrackKey{}, 9*time.Second)
+	if d.ready || d.lift != 0 || d.kick != 0 || d.drive != 0 || d.lastCut != d.beat {
+		t.Fatal("stale activity after seek")
+	}
+}

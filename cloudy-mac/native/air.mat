@@ -5,44 +5,60 @@ material {
     depthWrite : false,
     culling : none,
     requires : [custom0,custom1],
-    variables : [paint,props],
+    variables : [paint,props,space],
     parameters : [{ type : float4, name : pulse }]
 }
 vertex {
     void materialVertex(inout MaterialVertexInputs material) {
         material.paint=getCustom0();
         material.props=getCustom1();
+        material.space=getPosition();
     }
 }
 fragment {
-    float hash21(vec2 p) {
-        vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-        q+=dot(q,q.yzx+33.33);
-        return fract((q.x+q.y)*q.z);
+    float hash31(vec3 p) {
+        p=fract(p*vec3(.1031,.103,.0973));
+        p+=dot(p,p.yzx+33.33);
+        return fract((p.x+p.y)*p.z);
     }
-    float mist(vec2 x) {
-        vec2 p=floor(x), f=fract(x);
+    float mist(vec3 x) {
+        vec3 p=floor(x), f=fract(x);
         f=f*f*(3.-2.*f);
-        return mix(mix(hash21(p),hash21(p+vec2(1.,0.)),f.x),
-                   mix(hash21(p+vec2(0.,1.)),hash21(p+vec2(1.,1.)),f.x),f.y);
+        vec3 i=vec3(1,0,0);
+        return mix(mix(mix(hash31(p),hash31(p+i),f.x),
+                       mix(hash31(p+i.yxz),hash31(p+i.xxy),f.x),f.y),
+                   mix(mix(hash31(p+i.yzx),hash31(p+i.xyx),f.x),
+                       mix(hash31(p+i.yxx),hash31(p+1.),f.x),f.y),f.z);
     }
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 a=variable_props;
-        float t=materialParams.pulse.x;
+        float t=materialParams.pulse.x,mode=variable_paint.a;
+        vec3 q=variable_space.xyz;
         float f;
-        if (variable_paint.a<.5) {
-            float edge=max(0.,1.-abs(a.x));
-            vec2 uv=vec2(a.x*.9+a.z,a.y*21.-t*.43);
-            float fog=.12+.59*mist(uv)+.40*mist(uv*2.7+t*.31)+.19*mist(uv*6.3+t*.7);
-            f=edge*edge*(1.-a.y)*fog/(.63+a.y*1.7);
-        } else if(variable_paint.a<1.5) {
-            vec2 uv=a.xy*vec2(2.6,1.4)+a.z+vec2(-t*.19,t*.08);
-            float n=mist(uv)*.55+mist(2.7*uv)*.32+mist(6.1*uv)*.13;
-            f=pow(max(0.,1.-dot(a.xy,a.xy)),2.)*n*n;
-        } else {
+        if (mode<.5) {
+            float x=abs(a.x/max(.001,a.w));
+            vec3 uv=q*.28+vec3(-t*.24,-t*.18,t*.12);
+            // Sample a shared advected density field so parallel rays light the same cloud.
+            float fog=.55*mist(uv)+.29*mist(uv*2.73+t*.22)+.16*mist(uv*6.3-t*.21);
+            float core=exp(-x*x*9.);
+            float falloff=(1.-smoothstep(.52,1.,a.y))/(1.+a.y*2.1);
+            float scatter=.09+1.48*smoothstep(.26,.84,fog);
+            f=(.57*core+.33*exp(-3.7*x*x))*falloff*scatter;
+            if(a.w<.12) f=mix(f,core*falloff*1.5,.76);
+        } else if(mode>1.5 && mode<2.5) {
             float r=length(a.xy);
-            f=exp(-5.*r)+.55*exp(-25.*abs(a.y)-3.*abs(a.x));
+            f=exp(-6.8*r)+.46*exp(-16.*abs(a.y)-4.*abs(a.x)) + 2.4*exp(-28.*r);
+        } else {
+            float jet=step(2.5,mode);
+            vec3 uv=q*vec3(.35,.51,.32)+vec3(-t*.39,-t*(.25+1.3*jet),a.z);
+            float n=mist(uv);
+            n=.42*n+.3*mist(uv*2.1+n*1.63)+.18*mist(uv*4.2+n*2.6)+.10*mist(uv*9.5+t*.3);
+            vec2 p=a.xy;
+            p.x*=mix(1.,1.42-.72*p.y,jet);
+            float border=max(0.,1.-dot(p,p));
+            float wisps=smoothstep(.29,.86,n+.24*(border-.6));
+            f=border*border*wisps*(.23+wisps*.59);
         }
         material.baseColor=vec4(f*variable_paint.rgb,1.);
     }
