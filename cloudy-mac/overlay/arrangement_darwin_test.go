@@ -1,9 +1,9 @@
 package app
 
 import (
-    "github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/beat"
 	"github.com/nya-owo/cloudy/internal/lyrics"
+	"github.com/nya-owo/cloudy/internal/music"
 	"testing"
 	"time"
 )
@@ -107,10 +107,46 @@ func TestConcertSideScreens(t *testing.T) {
 }
 
 func TestConcertBanner(t *testing.T) {
-    tr:=&music.Track{Name:"  逆光 ",Artists: []music.Artist{{Name:"星"},{Name:"Nova"}}}
-    if got:=concertCredits(tr); got!=(concertBanner{"逆光","星, Nova"}) { t.Fatal(got) }
-    tr.Name="Blue"
-    tr.Artists=nil
-    if got:=concertCredits(tr); got!=(concertBanner{"Blue",""}) { t.Fatal(got) }
-    if got:=concertCredits(nil); got!=(concertBanner{}) { t.Fatal(got) }
+	tr := &music.Track{Name: "  逆光 ", Artists: []music.Artist{{Name: "星"}, {Name: "Nova"}}}
+	if got := concertCredits(tr); got != (concertBanner{"逆光", "星, Nova"}) {
+		t.Fatal(got)
+	}
+	tr.Name = "Blue"
+	tr.Artists = nil
+	if got := concertCredits(tr); got != (concertBanner{"Blue", ""}) {
+		t.Fatal(got)
+	}
+	if got := concertCredits(nil); got != (concertBanner{}) {
+		t.Fatal(got)
+	}
+}
+
+func TestConcertRig(t *testing.T) {
+	for _, tempo := range []float64{0, 78, 102, 171} {
+		s := &beat.ConcertScore{BPM: tempo, FPS: 100, Bars: []int{0, 200, 400}}
+		for i := 0; i < 400; i++ {
+			x := beat.ConcertPoint{Phase: float32(i) / 50, Power: .6, Bass: .6}
+			if i >= 200 {
+				x.Mid = .72
+				x.Air = .61
+				x.Width = .5
+				x.Snare = .3
+			}
+			s.Points = append(s.Points, x)
+		}
+		var r arrangement
+		r.prepare(s, nil, 0)
+		a := r.frame(time.Second, concertPreferences{}, 2)
+		b := r.frame(3*time.Second, concertPreferences{}, 2)
+		if b[densityChannel] <= a[densityChannel]+.35 {
+			t.Fatal("no response to orchestration")
+		}
+		concertApplyCover(&b, concertPreferences{}, [6]float32{1, .1, 0, 0, 1, 1})
+		if b[roofChannel] != concertRoof(tempo) || (tempo == 78 && b[roofChannel] != 1) || (tempo == 102 && b[roofChannel] != .5) || ((tempo == 0 || tempo == 171) && b[roofChannel] != 0) {
+			t.Fatal("roof", tempo, b)
+		}
+		if a != r.frame(time.Second, concertPreferences{}, 2) {
+			t.Fatal("stale lights after seek")
+		}
+	}
 }

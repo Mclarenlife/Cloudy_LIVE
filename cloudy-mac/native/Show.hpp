@@ -7,10 +7,11 @@ struct Frame {
     float cue, previous, blend, drive, spark, width, age, seed;
     float screen, lights, soft, fixture;
     float cover[6];
+    float roof, density;
 };
 
 struct Shot {
-    V eye, aim, hue, accent;
+    V eye, aim, hue, accent, theme;
     float blend;
     float fov;
     Shot(const Frame &f) {
@@ -25,9 +26,9 @@ struct Shot {
         fov = 43;
         switch (cam) {
         case 2:
-            eye = {-12 + drift * 3, 2.39f, 24};
-            aim = {0, 8, 0};
-            fov = 49;
+            eye = {-6.8f + drift * 1.8f, 4.28f, 19.6f};
+            aim = {0, 9.45f, 0};
+            fov = 43;
             break;
         case 3:
             eye = {31 + drift * 12, 25 + drift * 5, 56};
@@ -86,8 +87,8 @@ struct Shot {
             hue = primary[3];
             accent = secondary[3];
         }
-        // Keep the song palette, opening from its shadows into a warmer
-        // highlight on the hook and a white-hot core at the climax.
+        theme = hue;
+        // Retain the original cover hue for the hook, independently of the video wall.
         float release = .5f * f.fixture + .26f * f.lift;
         hue = mix(hue, accent, .055f * f.high + .36f * release);
         accent = mix(accent, V{1, .94f, .84f}, .42f * release);
@@ -95,14 +96,48 @@ struct Shot {
     }
 };
 
+// Pair each ceiling beam with its actual moving footprint among the audience.
+inline F poolAt(const Frame &f, int i) {
+    float a = .21f * f.beat + i * .85f;
+    float spread = .6f + .4f * sinf(a * .56f);
+    return {10 + 7.f * i + 6.f * sinf(a), 4 + 14 * spread + 10 * cosf(a * .74f + i),
+            4.7f + 1.4f * spread, f.roof * (.39f + .23f * f.power + .16f * spread)};
+}
+inline float entrance(float x) {
+    x = std::clamp(x, 0.f, 1.f);
+    return x * x * (3 - 2 * x);
+}
+struct Lighting {
+    float amount, hook;
+    V wash;
+    explicit Lighting(const Frame &f, const Shot &shot) {
+        // The active fraction changes on bar lines, with extra circuits
+        // reserved for a lift and the final hook. No random per-frame gating.
+        float start = f.motion == 2 ? entrance(f.time / 8) : 1;
+        float density = std::clamp(f.density, 0.f, 1.f);
+        float base = .04f + .46f * f.fixture + .39f * density + .13f * f.lift;
+        auto isHook = [](float cue) { return cue == 2 || cue == 4 ? 1.f : 0.f; };
+        hook = (1 - shot.blend) * isHook(f.previous) + shot.blend * isHook(f.cue);
+        amount = std::clamp((base + .21f * hook) * (.30f + .70f * start), .07f, 1.f);
+        V early = mix(shot.accent, shot.theme, .17f + .37f * density);
+        wash = mix(early, shot.theme, hook);
+    }
+    float gate(int slot, int n) const {
+        float rank = (float(slot) + .28f) / n;
+        return entrance((amount - rank) * n + .46f);
+    }
+};
 constexpr int maxAirQuads = 896;
 
 // The narrow and broad ends carry radius as a varying. Dividing transverse
 // distance by the interpolated radius keeps the core centred on both triangles.
 inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
     const float t = f.time, b = f.beat, e = f.drive, k = f.kick, a = f.spark;
-    const V white{.79f, .88f, 1}, warm{1, .75f, .49f};
+    const V white{.79f, .88f, 1};
+    const Lighting lights(f, shot);
     const V tint = shot.hue, edge = shot.accent;
+    const V wash = lights.wash;
+    const V secondary = mix(edge, shot.theme, lights.hook * .94f);
     auto sprite = [&](V o, float w, float h, V color, float mode, float seed) {
         V eye = normalize(shot.eye - o), x = normalize(cross(eye, V{0, 1, 0})), y = cross(x, eye);
         auto v = [&](float u, float v) {
@@ -110,7 +145,7 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
         };
         out.quad(v(-1, -1), v(1, -1), v(1, 1), v(-1, 1));
     };
-    auto beam = [&](V start, V end, float radius, V color, float seed) {
+    auto beam = [&](V start, V end, float radius, V color, float seed, float mode = 0) {
         V axis = end - start, normal = cross(axis, shot.eye - start);
         if (dot(normal, normal) < .00001f)
             return;
@@ -118,10 +153,21 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
         float base = std::min(.13f, radius * .51f);
         auto v = [&](float side, float y) {
             float r = y ? radius : base;
-            return Vertex{(y ? end : start) + normal * (side * r), F{color, 0}, {side * r, y, seed, r}};
+            return Vertex{
+                (y ? end : start) + normal * (side * r), F{color, mode}, {side * r, y, seed, r}};
         };
         out.quad(v(-1, 0), v(1, 0), v(1, 1), v(-1, 1));
     };
+    if (f.roof > .001f)
+        for (int i = 0; i < roofPairs; i++) {
+            F pool = poolAt(f, i);
+            for (float s : {-1.f, 1.f}) {
+                V start = roofLamp(i, s);
+                V c = mix(white, secondary, .52f) * pool.w;
+                beam(start, {pool.x * s, 1.15f, pool.y}, pool.z, c, i, 4);
+                sprite(start, 2.6f, 1.72f, c * 3.6f, 2, i);
+            }
+        }
     const float sway = sinf(.49f * b + f.seed * 6), tilt = sinf(.26f * b + .4f);
     // Each bank has a physical origin at the sides of the stage, the runway
     // or the circular turntable. Change the fixture count at musical boundaries.
@@ -140,20 +186,22 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
                 int n = look == 0 ? 5 : 19;
                 for (int i = 0; i < n; i++) {
                     float u = float(i) / (n - 1);
-                    if (look == 3 && (i < 3 - level || i >= n - 3 + level))
+                    float active = lights.gate((i * 7) % n, n);
+                    if (active <= 0)
                         continue;
                     V o{s * (4 + u * 30), 2.36f, -30};
                     V end = look == 0
                                 ? V{o.x + s * tilt * 6, 47, -21 + 4 * sway}
                                 : V{-o.x * (.38f + .65f * tilt), 35 + 12 * e, 9 + u * 22 + sway * 7};
-                    lamp(o, end, look == 0 ? 1.34f : 1.65f, mix(edge, white, .56f) * (.44f + .24f * u),
-                         i);
+                    lamp(o, end, look == 0 ? 1.34f : 1.65f,
+                         mix(wash, secondary, u) * active * (.78f + .32f * u), i);
                 }
             }
             if (look == 1 || look == 2 || look == 4 || look == 5) {
                 int n = (look == 4 ? 14 : look == 2 ? 10 : 6) + 6;
                 for (int i = 0; i < n; i++) {
-                    if (i < 3 - level || i >= n - 3 + level)
+                    float active = lights.gate((i * 7) % n, n);
+                    if (active <= 0)
                         continue;
                     float u = float(i) / (n - 1), phase = b * .42f + u * 3;
                     V o{s * (26 + u * 10), 2.38f, -30};
@@ -172,18 +220,11 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
                         end = {s * (14 + 48 * cosf(phase)), 30 + 20 * sinf(phase), 48};
                     }
                     float gate = .64f + .36f * cosf(phase * 2 + s * 1.1f);
-                    V color = mix(white, edge, look == 4 ? .08f : .28f + .32f * u);
-                    lamp(o, end, 1.11f + f.width * 1.34f + u * .47f, color * gate * .86f, 23 + i);
+                    V color = mix(wash, secondary, .38f * u) * active;
+                    lamp(o, end, 1.11f + f.width * 1.34f + u * .47f, color * gate * 1.37f, 23 + i);
                     if ((look == 2 || look == 4) && i % 3 == 0 && level >= 1)
-                        beam(o, end + V{0, -7, 0}, .105f, tint * (intensity * (1.3f + f.high + 2 * a)),
-                             2);
-                }
-            }
-            if (look == 4 || look == 3) {
-                for (int i = 0; i < 10; i++) {
-                    float u = i / 9.f;
-                    V o{s * (3 + 17 * u), 30.3f - u * u, -37.5f};
-                    lamp(o, {s * (65 * u - 32), 39 + 9 * sway, 57}, 2.15f, white * .48f, i);
+                        beam(o, end + V{0, -7, 0}, .105f,
+                             wash * (active * intensity * (1.3f + f.high + 2 * a)), 2);
                 }
             }
             if (look == 2 || look == 3 || look == 5) {
@@ -191,16 +232,20 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
                     if (abs(j) < 4)
                         continue;
                     float step = .5f + .5f * cosf(j * .49f - b * 1.6f + s);
-                    if (step < .42f)
+                    float active = lights.gate((abs(j) * 3) % 10, 10);
+                    if (step < .42f || active <= 0)
                         continue;
                     V o{s * 2.63f, 1.86f, j * 2.f};
                     lamp(o, o + V{s * (2 + tilt * 2), 3 + step * (5 + 10 * f.lift), 1}, .54f,
-                         mix(tint, edge, step) * (step - .42f) * 1.5f, j);
+                         mix(wash, secondary, step) * active * (step - .42f) * 1.85f, j);
                 }
             }
         }
         int n = look == 0 ? 14 : look == 1 ? 8 : look == 4 ? 36 : 22;
         for (int j = 0; j < n; j++) {
+            float active = lights.gate((j * 5) % (n / 2), n / 2);
+            if (active <= 0)
+                continue;
             float u = 2 * pi * j / n;
             V dir{cosf(u), 0, sinf(u)}, o = dir * 6.7f + V{0, 2.05f, 0};
             float twist = look == 5 ? 1.25f + .31f * sway : .16f * tilt;
@@ -213,18 +258,18 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
                                   : 17;
             float chase = .5f + .5f * cosf(u * 3 - b * 1.56f);
             V end = ray * r + V{0, look == 1 ? 13.f : 36 + 9 * tilt + 6 * f.lift, 0};
-            V c = mix(white, edge, .17f) * (.22f + chase * .42f);
+            V c = mix(wash, secondary, chase) * active * (.34f + chase * .53f);
             lamp(o, end, look == 1 ? 1.8f : .66f, c, j + 53);
         }
-        if (look == 2 || look == 4 || look == 5) {
-            float turn = .09f + .36f * sinf(f.time * .25f) + .11f * sinf(.19f * f.beat);
-            V origin = Figure::world(Figure::head({0, -.43f, 4.71f}));
+        if ((look == 2 || look == 4 || look == 5) && lights.amount > .64f) {
+            float turn = .019f + .16f * sinf(f.time * .25f) + .052f * sinf(.19f * f.beat);
+            V origin = Figure::world(Figure::head({0, -.43f, 4.84f}));
             V laser{cosf(turn) * origin.x - sinf(turn) * origin.z, origin.y,
                     sinf(turn) * origin.x + cosf(turn) * origin.z};
             for (int j = -3; j <= 3; j++)
                 beam(laser, {(-34 + 24 * sway) + j * 2.5f, 6 + 4 * tilt + float(j), 63}, .062f,
-                     mix(warm, edge, .44f) * intensity * (1 + f.high + a), j);
-            sprite(laser, 1, .33f, edge * intensity * 2, 2, 0);
+                     secondary * intensity * (1 + f.high + a), j);
+            sprite(laser, 1, .33f, secondary * intensity * 2, 2, 0);
         }
     };
     if (f.lights >= 1 && f.lights <= 6)
@@ -242,10 +287,13 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
         for (float side : {-1.f, 1.f}) {
             if (k > .055f) {
                 for (int j = 0; j < 10; j++) {
+                    float active = lights.gate((j * 3) % 10, 10);
+                    if (active <= 0)
+                        continue;
                     float u = j / 9.f;
                     V o{side * (5 + u * 25), 2.34f, -27};
                     float flare = k * (1.15f - .42f * u);
-                    V c = mix(edge, white, .54f) * flare;
+                    V c = secondary * flare * active;
                     beam(o, o + V{side * (u * 21 - 8 + 6 * phase), 9 + 24 * k, 6 + 17 * u},
                          .56f + .54f * k, c * 1.6f, j);
                     sprite(o, 2.6f, 1.34f, c * 3.1f, 2, 0);
@@ -253,8 +301,12 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             }
             if (a > .17f) {
                 for (int j = 0; j < 4; j++) {
+                    float active = lights.gate(j, 4);
+                    if (active <= 0)
+                        continue;
                     V o{side * 20.25f, 19 + j * 1.73f, -34};
-                    beam(o, {-side * 46, 11 + 6 * j + 5 * a, 24}, .68f, white * (.76f * a), 16 + j);
+                    beam(o, {-side * 46, 11 + 6 * j + 5 * a, 24}, .68f, wash * (.95f * a * active),
+                         16 + j);
                 }
             }
         }

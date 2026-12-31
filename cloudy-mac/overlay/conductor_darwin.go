@@ -9,7 +9,25 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [30]float32
+type concertFrame = [32]float32
+
+// The last two channels follow the six cover components.
+const (
+	roofChannel    = 30
+	densityChannel = 31
+)
+
+func concertRoof(bpm float64) float32 {
+	if bpm <= 0 {
+		return 0
+	}
+	return clamp01(float32((108 - bpm) / 12))
+}
+
+// Require activity across bands, not just a loud bass note.
+func concertDensity(lo, mid, hi, attacks, width float32) float32 {
+	return clamp01(.88*min(lo, mid, hi) + .37*(lo+mid+hi)/3 + .41*attacks + .18*width)
+}
 
 type concertAudio struct {
 	low, mid, high, loud, width, onset float32
@@ -65,7 +83,7 @@ type conductor struct {
 	track                             music.TrackKey
 	prev, nextWave                    time.Duration
 	beat, lastCut, tempo              float64
-	fixture, seed                     float32
+	fixture, seed, roof, density      float32
 	slow, energy, drive, attacks      float32
 	low, mid, high, width             float32
 	prevLo, prevHi, kick, spark, lift float32
@@ -111,6 +129,7 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	blend := func(rate float64) float32 { return float32(-math.Expm1(-dt * rate)) }
 	if s.bpm > 0 {
 		d.tempo += (s.bpm - d.tempo) * float64(blend(1.5))
+		d.roof = lerp(d.roof, concertRoof(s.bpm), blend(1.1))
 	}
 	old := d.beat
 	d.beat += dt * d.tempo / 60
@@ -136,6 +155,7 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	d.mid = lerp(d.mid, s.mid, blend(4))
 	d.high = lerp(d.high, s.high, blend(7))
 	d.width = lerp(d.width, s.width, blend(2))
+	d.density = lerp(d.density, concertDensity(d.low, d.mid, d.high, d.attacks, d.width), blend(1.15))
 	d.drive = clamp01(.76*d.energy + .29*d.attacks + 1.95*(d.energy-d.slow) + .21*d.lift)
 	if !d.ready {
 		d.ready = true
@@ -221,6 +241,8 @@ func (d *conductor) frame(pos time.Duration, pref concertPreferences, motion int
 			energy, drive, lo, mid, hi, width = .4, .35, .36, .4, .28, 0
 		}
 	}
-	return concertFrame{t, kick, energy, beat, lo, mid, hi, lift, float32(camera), float32(pref.Quality + 1), float32(motion), float32(pref.Palette),
+	frame := concertFrame{t, kick, energy, beat, lo, mid, hi, lift, float32(camera), float32(pref.Quality + 1), float32(motion), float32(pref.Palette),
 		float32(cue), float32(previous), blend, drive, spark, width, age, d.seed, float32(pref.Screen), float32(pref.Lights), soft, d.fixture}
+	frame[roofChannel], frame[densityChannel] = d.roof, d.density
+	return frame
 }

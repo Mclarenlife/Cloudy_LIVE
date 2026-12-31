@@ -41,5 +41,5 @@ func concertApplyCover(frame *concertFrame, pref concertPreferences, colors [6]f
 		return
 	}
 	frame[11] = 0
-	copy(frame[24:], colors[:])
+	copy(frame[24:30], colors[:])
 }

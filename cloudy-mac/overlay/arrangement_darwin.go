@@ -25,11 +25,12 @@ type arrangement struct {
 	n       int
 	shift   time.Duration
 	palette int
+	density []float32
 }
 
 type phraseStats struct {
-	start, end                                            int
-	power, bass, air, attacks, width, repeat, voice, rise float32
+	start, end                                                 int
+	power, bass, mid, air, attacks, width, repeat, voice, rise float32
 }
 
 func (p phraseStats) energy() float32 { return .56*p.power + .18*p.air + .12*p.bass + .14*p.attacks }
@@ -74,6 +75,7 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 		return
 	}
 	bars := make([]phraseStats, len(s.Bars)-1)
+	r.density = make([]float32, len(bars))
 	var meanAir, meanBass, meanWidth float32
 	for i := range bars {
 		u := &bars[i]
@@ -81,6 +83,7 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 		for _, x := range s.Points[u.start:u.end] {
 			u.power += x.Power
 			u.bass += x.Bass
+			u.mid += x.Mid
 			u.air += x.Air
 			u.width += x.Width
 			u.attacks += max(x.Kick, x.Snare)
@@ -88,9 +91,11 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 		n := float32(u.end - u.start)
 		u.power /= n
 		u.bass /= n
+		u.mid /= n
 		u.air /= n
 		u.width /= n
 		u.attacks = clamp01(2.3 * u.attacks / n)
+		r.density[i] = concertDensity(u.bass, u.mid, u.air, u.attacks, u.width)
 		meanAir += u.air
 		meanBass += u.bass
 		meanWidth += u.width
@@ -275,6 +280,11 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 		pref.Palette = r.palette
 	}
 	frame := d.frame(pos, pref, motion)
+	frame[roofChannel] = concertRoof(s.BPM)
+	// Fade in the new bank during beat one. Lookups remain deterministic on seek.
+	bar := max(0, min(len(r.density)-1, sort.SearchInts(s.Bars, s.Index(pos)+1)-1))
+	ramp := clamp01(point.Phase - s.Points[s.Bars[bar]].Phase)
+	frame[densityChannel] = lerp(r.density[max(0, bar-1)], r.density[bar], ramp*ramp*(3-2*ramp))
 	if motion == 2 && !pref.Soft {
 		// Keep the kick attack sharp. Its decay is already fitted to audio time.
 		frame[1] = clamp01(pulse.Kick * 1.23)

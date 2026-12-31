@@ -47,7 +47,7 @@ int main() {
         assert(std::abs(dot(normal, normal) - 1.f) < .001f);
         finishes.insert(v.data.x);
     }
-    assert(finishes.count(Figure::Gold) && finishes.count(Figure::Onyx));
+    assert(finishes.count(Figure::Onyx) && finishes.count(Figure::Silver) && !finishes.count(3));
     for (auto i : sculpture.indices)
         assert(i < sculpture.vertices.size());
     for (const auto &v : sculpture.vertices) {
@@ -62,6 +62,34 @@ int main() {
     f.spark = 1;
     f.age = 2;
     f.blend = 1;
+    f.time = 12;
+    f.cue = f.previous = 5;
+    auto countsFor = [&](float density, float roof) {
+        f.density = density;
+        f.roof = roof;
+        Mesh rig;
+        direct(rig, f, Shot(f));
+        int lamps = 0, overhead = 0;
+        for (size_t i = 0; i < rig.vertices.size(); i += 4) {
+            auto &v = rig.vertices[i];
+            if (v.color.w == 4) {
+                ++overhead;
+                assert(v.point.y > 26 && rig.vertices[i + 2].point.y < 9);
+            }
+            if (v.color.w == 0)
+                ++lamps;
+        }
+        assert(overhead == (roof > 0 ? 8 : 0));
+        return lamps;
+    };
+    int sparse = countsFor(.1f, 0), full = countsFor(1, 1);
+    assert(full > sparse);
+    f.cue = f.previous = 2;
+    f.cover[0] = 1;
+    f.cover[4] = 1;
+    Lighting hook(f, Shot(f));
+    assert(hook.wash.x == 1 && hook.wash.y == 0);
+    f.cover[0] = f.cover[4] = 0;
     for (int level = 0; level < 4; level++) {
         f.fixture = .25f * level;
         for (int cue = 0; cue < 6; cue++) {

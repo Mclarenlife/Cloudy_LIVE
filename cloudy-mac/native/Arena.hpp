@@ -15,6 +15,8 @@ constexpr V night{.006f, .006f, .014f}, steel{.026f, .028f, .047f}, trim{1.7f, 1
 constexpr float mainWidth = 38, titleHeight = 3.9f, artistHeight = 3.05f;
 constexpr V sideCenter{31.45f, 13.5f, -35};
 constexpr float sideWidth = 21, sideHeight = 12.25f, sideAngle = .39f;
+constexpr int roofPairs = 4;
+inline V roofLamp(int i, float side) { return {side * (5 + 8.f * i), 27.8f, -23.3f}; }
 struct Vertex {
     V point;
     F color, data;
@@ -98,11 +100,56 @@ struct Mesh {
             V a = corners[i], b = corners[(i + 1) % 4], out = normalize(cross(b - a, normal)) * .23f;
             face(a, b, b + out, a + out, steel);
             face(a + out, b + out, b + out - normal * .68f, a + out - normal * .68f, night);
-            rod(a + out, b + out, .048f, trim, Ribbon, {float(i), 0, .8f, 0});
+            rod(a + out, b + out, .077f, trim, Ribbon, {float(i), 0, .8f, 1});
+            int bulbs = int(length(b - a) / 1.05f);
+            for (int k = 0; k < bulbs; k++) {
+                V center = a + (b - a) * ((k + .5f) / bulbs) + out + normal * .11f;
+                V dx = normalize(b - a) * .14f, dy = normalize(out) * .09f;
+                face(center - dx - dy, center + dx - dy, center + dx + dy, center - dx + dy, trim,
+                     Ribbon, {k * .24f, 0, .65f, 2});
+            }
         }
     }
     // Suspend the speakers in the gaps, clear of the entire image area.
+    void roofTruss() {
+        constexpr V alloy{.135f, .151f, .185f};
+        // Two lattice chords and diagonal cross bracing, suspended over the apron.
+        for (int j = -21; j < 21; j++) {
+            float x = j * 2;
+            for (float z : {-25.f, -23.5f}) {
+                V a{x, 29, z}, b{x + 2, 29, z}, h{0, 1.55f, 0};
+                rod(a, b, .136f, alloy);
+                rod(a + h, b + h, .118f, alloy);
+                rod(a, b + h, .083f, alloy);
+                rod(b, a + h, .083f, alloy);
+                if (j % 3 == 0)
+                    rod(a, a + h, .12f, steel);
+            }
+            rod({x, 29, -25}, {x + 2, 29, -23.5f}, .09f, alloy);
+            if (j % 4 == 0)
+                rod({x, 30.55f, -23.5f}, {x, 31.5f - .003f * x * x, -38}, .13f, alloy);
+        }
+        for (float side : {-1.f, 1.f}) {
+            for (int j = 0; j < 14; j++) {
+                float y = 1 + 2.f * j;
+                V a{side * 42, y, -24}, b{side * 43.4f, y, -24}, h{0, 2, 0};
+                rod(a, a + h, .18f, alloy);
+                rod(b, b + h, .18f, alloy);
+                rod(a, b + h, .092f, alloy);
+                rod(b, a + h, .092f, alloy);
+            }
+            for (int i = 0; i < roofPairs; i++) {
+                V o = roofLamp(i, side);
+                box(o + V{0, 1.09f, -.49f}, {1.68f, .43f, 1.24f}, steel);
+                for (float s : {-1.f, 1.f})
+                    box(o + V{.7f * s, .53f, -.48f}, {.19f, 1, .74f}, alloy);
+                rod(o + V{0, .65f, -.92f}, o, .62f, steel, Solid, {}, 12);
+                rod(o, o + V{0, -.17f, .24f}, .46f, alloy, Solid, {}, 12);
+            }
+        }
+    }
     void rig() {
+        roofTruss();
         for (float s : {-1.f, 1.f}) {
             for (int i = 0; i < 16; i++) {
                 float x = s * (i * 2.45f), next = x + s * 2.45f;
@@ -112,8 +159,8 @@ struct Mesh {
                 rod({x, y, -38}, {next, end + 1, -38}, .057f, steel);
                 rod({x, y + 1, -38}, {next, end, -38}, .057f, steel);
                 box({x, y - .43f, -38}, {.76f, .75f, .92f}, night);
-                box({x, y - .49f, -37.51f}, {.36f, .24f, .09f}, trim, Ribbon,
-                    {float(i) * .33f, 0, .46f, 0});
+                box({x, y - .49f, -37.51f}, {.54f, .32f, .09f}, trim, Ribbon,
+                    {float(i) * .33f, 0, .46f, 2});
                 float h = 1.3f + 1.45f * cosf(i * .66f);
                 box({x, 2 + h * .45f, -31}, {2.23f, std::max(.11f, h), 2}, night);
                 for (int j = 0; j < 5; j++) {
@@ -154,8 +201,8 @@ struct Mesh {
                 for (int i = 0; i < 20; i++) {
                     float dx = i % 2 ? .5f : -.5f;
                     rod({s * x + dx, i * 1.2f, -35}, {s * x - dx, (i + 1) * 1.2f, -35}, .066f, steel);
-                    box({s * x, i * 1.2f, -34.58f}, {.35f, .3f, .4f}, trim, Ribbon,
-                        {i * .8f, 0, .84f, 0});
+                    box({s * x, i * 1.2f, -34.58f}, {.54f, .43f, .42f}, trim, Ribbon,
+                        {i * .8f, 0, .84f, 2});
                 }
             }
         }

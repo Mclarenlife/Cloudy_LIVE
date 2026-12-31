@@ -112,7 +112,7 @@ struct Concert {
             NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
             style.alignment = NSTextAlignmentCenter;
             style.lineBreakMode = NSLineBreakByTruncatingTail;
-            for (int size = 204; size >= 92; size -= 4) {
+            for (int size = 148; size >= 92; size -= 4) {
                 NSDictionary *attrs = @{
                     NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightBold],
                     NSForegroundColorAttributeName : NSColor.whiteColor,
@@ -152,9 +152,9 @@ struct Concert {
             style.lineBreakMode = NSLineBreakByWordWrapping;
             NSStringDrawingOptions opts =
                 NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading;
-            for (int size = 210; size >= 30; size -= 4) {
+            for (int size = 150; size >= 30; size -= 4) {
                 NSDictionary *attrs = @{
-                    NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightHeavy],
+                    NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightSemibold],
                     NSForegroundColorAttributeName : NSColor.whiteColor,
                     NSParagraphStyleAttributeName : style
                 };
@@ -274,6 +274,10 @@ struct Concert {
                                                screen < 0 ? f.cue : screen, shot.blend, f.soft});
         stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
         stage.params()->setParameter("eye", F{shot.eye, 1});
+        F pools[roofPairs];
+        for (int i = 0; i < roofPairs; i++)
+            pools[i] = poolAt(f, i);
+        stage.params()->setParameter("pools", pools, roofPairs);
         air.params()->setParameter("pulse", pulse);
         air.params()->setParameter("eye", F{shot.eye, float(lastLeft.length > 0)});
         Mesh beams;
@@ -387,7 +391,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 30 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 32 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;
