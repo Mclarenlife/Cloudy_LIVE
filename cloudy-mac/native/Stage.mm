@@ -1,0 +1,232 @@
+#include <filament/SwapChain.h>
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#include <filament/Engine.h>
+#include <filament/Scene.h>
+#include <filament/Camera.h>
+#include <filament/Renderer.h>
+#include <filament/RenderableManager.h>
+#include <filament/View.h>
+#include <filament/Viewport.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/VertexBuffer.h>
+#include <filament/IndexBuffer.h>
+#include <utils/EntityManager.h>
+#include "Show.hpp"
+
+namespace live {
+using namespace filament;
+template <class T> backend::BufferDescriptor buffer(std::vector<T> &vec) {
+    auto *copy = new std::vector<T>(std::move(vec));
+    return {copy->data(), copy->size() * sizeof(T),
+            [](void *, size_t, void *p) { delete static_cast<std::vector<T> *>(p); }, copy};
+}
+
+struct Batch {
+    VertexBuffer *vb = nullptr;
+    IndexBuffer *ib = nullptr;
+    Material *material = nullptr;
+    utils::Entity entity;
+    MaterialInstance *params() { return material->getDefaultInstance(); }
+    void init(Engine &engine, Scene *scene, NSData *blob, Mesh &m) {
+        material = Material::Builder().package(blob.bytes, blob.length).build(engine);
+        using Attr = VertexAttribute;
+        using Type = VertexBuffer::AttributeType;
+        vb = VertexBuffer::Builder()
+                 .vertexCount(m.vertices.size())
+                 .bufferCount(1)
+                 .attribute(Attr::POSITION, 0, Type::FLOAT3, offsetof(Vertex, point), sizeof(Vertex))
+                 .attribute(Attr::CUSTOM0, 0, Type::FLOAT4, offsetof(Vertex, color), sizeof(Vertex))
+                 .attribute(Attr::CUSTOM1, 0, Type::FLOAT4, offsetof(Vertex, data), sizeof(Vertex))
+                 .build(engine);
+        ib = IndexBuffer::Builder()
+                 .indexCount(m.indices.size())
+                 .bufferType(IndexBuffer::IndexType::UINT)
+                 .build(engine);
+        vb->setBufferAt(engine, 0, buffer(m.vertices));
+        ib->setBuffer(engine, buffer(m.indices));
+        entity = utils::EntityManager::get().create();
+        RenderableManager::Builder(1)
+            .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, vb, ib)
+            .boundingBox({{0, 30, 0}, {160, 160, 160}})
+            .material(0, params())
+            .culling(false)
+            .castShadows(false)
+            .receiveShadows(false)
+            .build(engine, entity);
+        scene->addEntity(entity);
+    }
+    void clear(Engine &e) {
+        e.destroy(entity);
+        utils::EntityManager::get().destroy(entity);
+        e.destroy(vb);
+        e.destroy(ib);
+        e.destroy(material);
+    }
+};
+
+struct Concert {
+    Engine *engine;
+    SwapChain *chain;
+    Renderer *renderer;
+    Scene *scene;
+    View *view;
+    Camera *camera;
+    utils::Entity cameraID;
+    Batch stage, air;
+    Concert(CAMetalLayer *layer, NSData *solid, NSData *haze) {
+        engine = Engine::create(Engine::Backend::METAL);
+        auto &e = *engine;
+        chain = e.createSwapChain((__bridge void *)layer, 0);
+        renderer = e.createRenderer();
+        Renderer::ClearOptions clear;
+        clear.clear = true;
+        clear.clearColor = {.002f, .003f, .009f, 1};
+        renderer->setClearOptions(clear);
+        scene = e.createScene();
+        cameraID = utils::EntityManager::get().create();
+        camera = e.createCamera(cameraID);
+        view = e.createView();
+        view->setScene(scene);
+        view->setCamera(camera);
+        view->setAntiAliasing(View::AntiAliasing::FXAA);
+        Mesh bowl;
+        bowl.stage();
+        bowl.stadium();
+        stage.init(e, scene, solid, bowl);
+        Mesh shafts;
+        Frame first{};
+        direct(shafts, first, Shot(first));
+        air.init(e, scene, haze, shafts);
+    }
+    void draw(Frame f, uint32_t w, uint32_t h) {
+        if (!renderer->beginFrame(chain))
+            return;
+        Shot shot(f);
+        view->setViewport({0, 0, w, h});
+        BloomOptions glow;
+        glow.enabled = true;
+        glow.strength = .136f;
+        glow.levels = f.quality == 0 ? 4 : 6;
+        glow.resolution = f.quality == 0 ? 192 : 360;
+        view->setBloomOptions(glow);
+        float aspect = float(w) / h;
+        camera->setProjection(shot.fov + std::max(0.f, 1.42f - aspect) * 23., aspect, .18, 310);
+        camera->lookAt(shot.eye, shot.aim);
+        F pulse{f.time, f.kick, f.power, f.beat};
+        stage.params()->setParameter("pulse", pulse);
+        stage.params()->setParameter("bands", F{f.low, f.mid, f.high, f.lift});
+        stage.params()->setParameter("hue", F{shot.hue, 1});
+        stage.params()->setParameter("eye", F{shot.eye, 1});
+        air.params()->setParameter("pulse", pulse);
+        Mesh beams;
+        direct(beams, f, shot);
+        air.vb->setBufferAt(*engine, 0, buffer(beams.vertices));
+        renderer->render(view);
+        renderer->endFrame();
+    }
+    ~Concert() {
+        auto &e = *engine;
+        e.destroy(view);
+        e.destroy(scene);
+        e.destroy(renderer);
+        stage.clear(e);
+        air.clear(e);
+        e.destroyCameraComponent(cameraID);
+        utils::EntityManager::get().destroy(cameraID);
+        e.destroy(chain);
+        Engine::destroy(&engine);
+    }
+};
+} // namespace live
+
+@interface CLStage : NSView {
+  @public
+    std::unique_ptr<live::Concert> concert;
+    live::Frame frameData;
+    BOOL active;
+    int generation;
+}
+@property(nonatomic, strong) NSData *solid;
+@property(nonatomic, strong) NSData *haze;
+- (void)renderStage;
+@end
+
+@implementation CLStage
+- (NSView *)hitTest:(NSPoint)point {
+    return nil;
+}
+- (void)setFrameSize:(NSSize)size {
+    if (NSEqualSizes(self.frame.size, size))
+        return;
+    [super setFrameSize:size];
+    if (active)
+        [self renderStage];
+}
+- (void)viewDidMoveToWindow {
+    if (active)
+        [self renderStage];
+}
+- (void)renderStage {
+    if (!self.window || self.bounds.size.width < 2 || self.bounds.size.height < 2 || !active)
+        return;
+    CAMetalLayer *surface = (CAMetalLayer *)self.layer;
+    CGSize size = self.bounds.size;
+    CGFloat limit = frameData.quality == 0 ? 1280 : frameData.quality == 1 ? 1600 : 2160;
+    CGFloat scale = std::min(self.window.backingScaleFactor, limit / std::max(size.width, size.height));
+    CGSize pixels = CGSizeMake(floor(size.width * scale), floor(size.height * scale));
+    if (!CGSizeEqualToSize(surface.drawableSize, pixels))
+        surface.drawableSize = pixels;
+    if (!concert)
+        concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
+    concert->draw(frameData, pixels.width, pixels.height);
+}
+@end
+
+extern "C" void *CLCreate() {
+    @autoreleasepool {
+        id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
+        if (!gpu)
+            return nullptr;
+        CLStage *v = [[CLStage alloc] initWithFrame:NSZeroRect];
+        NSString *dir = NSBundle.mainBundle.resourcePath;
+        v.solid = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"stage.filamat"]];
+        v.haze = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"air.filamat"]];
+        if (!v.solid.length || !v.haze.length)
+            return nullptr;
+        CAMetalLayer *layer = [CAMetalLayer layer];
+        layer.device = gpu;
+        v.layer = layer;
+        v.wantsLayer = YES;
+        return (__bridge_retained void *)v;
+    }
+}
+extern "C" void CLDraw(void *handle, const float *state) {
+    @autoreleasepool {
+        CLStage *v = (__bridge CLStage *)handle;
+        static_assert(sizeof(live::Frame) == 12 * sizeof(float));
+        memcpy(&v->frameData, state, sizeof(live::Frame));
+        if (!v->active) {
+            v->active = YES;
+            v->generation++;
+        }
+        [v renderStage];
+    }
+}
+extern "C" void CLHide(void *handle) {
+    CLStage *v = (__bridge CLStage *)handle;
+    v->active = NO;
+    int token = ++v->generation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (token == v->generation)
+          v->concert.reset();
+    });
+}
+extern "C" void CLRelease(void *handle) {
+    CLStage *v = (__bridge_transfer CLStage *)handle;
+    v->active = NO;
+    v->generation++;
+    v->concert.reset();
+}

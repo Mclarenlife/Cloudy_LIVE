@@ -1,26 +1,47 @@
 # Cloudy LIVE
 
-把正在播放的音乐变成一场实时 3D 演唱会。将音频拖入舞台，或接入 [Cloudy](https://github.com/nya-owo/cloudy) 的实时频谱。舞台可在 macOS 应用或浏览器中运行，支持自动导播、手动切换机位和多人观众席。
+## macOS 版 · Cloudy 内置「现场」
 
-![Cloudy LIVE 实际运行画面](docs/stage.png)
+在 [Cloudy](https://github.com/nya-owo/cloudy) 播放歌曲，展开播放页，在「分析」右边点「现场」或按 ⌘4。原播放器负责播放、切歌和定位。Filament 通过 Metal 在同一窗口里绘制演唱会，直接读取播放器的频谱和播放进度。无需单独启动服务、安装桥接模块或授权系统录音。
 
-## 快速开始
+![现场的 Metal 实时渲染画面，未叠加播放器控件](docs/concert-metal.png)
 
-### macOS 应用
+点「现场设置」可选自动导播或五个机位，调节灯光、画质、同步歌词和减弱闪光。歌词仅在歌曲有时间轴时显示。切到其他标签后，音乐继续播放，舞台停止绘制。
+
+**启动**　需 Apple Silicon 和 macOS 14 或更高版本。先用 ⌘Q 退出原版，再打开本项目下的 `build/Cloudy.app`。应用标识与原版不同，可能共用 Cloudy 的设置和登录数据。请保留原版，避免同时运行。此构建使用本地签名，未经 Apple 公证。原版程序自动更新已关闭，插件更新保留。
+
+**从源码构建**　安装 Xcode 命令行工具，首次需联网获取 Cloudy、Go、Filament 和依赖。双击 `start.command` 或在项目根目录执行以下命令。此版本仅面向 macOS。
+
+```sh
+bash cloudy-mac/build.sh
+open build/Cloudy.app
+```
+
+[构建说明、验证方法和许可](cloudy-mac/README.md) · [上游基线](https://github.com/nya-owo/cloudy/tree/dbc108249d9fa4986c467bfce9d77cf30b5b0931)
+
+---
+
+## 旧版独立舞台和浏览器版
+
+以下说明仅用于原有 WebGL 舞台。它的快捷键、房间和连接方式与上面的 macOS 内置版分开维护。
+
+![旧版独立舞台](docs/stage.png)
+
+### 旧版 macOS 独立应用
 
 已有应用时，直接双击 `build/Cloudy LIVE.app`，也可以把它拖到「应用程序」。应用使用 Swift、AppKit 和系统 WebKit，内置舞台、试听曲和 Node.js 本机服务。日常播放无需终端或联网。
 
-**从源码构建**　目标系统为 macOS 13 或更高版本。请准备 Xcode 命令行工具、[Node.js 官网](https://nodejs.org/) 的独立 macOS 安装包（22.12+ 或 24）和 pnpm 11。克隆后双击 `start.command` 即可首次构建并打开，也可在终端运行以下命令。
+**从源码构建**　目标系统为 macOS 13 或更高版本。请准备 Xcode 命令行工具、[Node.js 官网](https://nodejs.org/) 的独立 macOS 安装包（22.12+ 或 24）和 pnpm 11。在终端运行以下命令。
 
 ```sh
 git clone https://github.com/Mclarenlife/Cloudy_LIVE.git
 cd Cloudy_LIVE
 pnpm install --frozen-lockfile
-pnpm run build:mac
+pnpm run build:mac:standalone
 open "build/Cloudy LIVE.app"
 ```
 
-构建脚本按本机 Node.js 可执行文件包含的架构编译，通用版 Node.js 会生成 Apple Silicon 和 Intel 通用应用。首次构建需要联网获取依赖和匹配版本的 Node.js 许可。构建产物使用本地临时签名，未经过 Apple 公证。修改源码后请退出应用并重新执行 `pnpm run build:mac`。仓库仅跟踪源码，不提交生成的应用和依赖。
+构建脚本按本机 Node.js 可执行文件包含的架构编译，通用版 Node.js 会生成 Apple Silicon 和 Intel 通用应用。首次构建需要联网获取依赖和匹配版本的 Node.js 许可。构建产物使用本地临时签名，未经过 Apple 公证。修改源码后请退出应用并重新执行 `pnpm run build:mac:standalone`。仓库仅跟踪源码，不提交生成的应用和依赖。
 
 - **本地音乐**　按 ⌘O 多选文件，或拖入舞台。支持的格式由系统 WebKit 决定。⌘L 打开播放列表，⌘, 打开演出设置，⌘1 和 ⌘2 切换机位与配色面板。
 - **系统音频**　按 ⌘I，选择「连接 Mac 系统音频」，按系统提示授权。若未能连接，请在「系统设置 → 隐私与安全性」检查屏幕与系统音频录制权限，再重新打开应用。应用通过 ScreenCaptureKit 仅订阅音频，使用 Accelerate 计算三段频谱，不保存录音或采集画面。点击播放栏中央的停止按钮即可断开。
@@ -59,11 +80,11 @@ pnpm start
 
 WebGL 2 默认请求高性能渲染设备，实际使用的 GPU 由浏览器和操作系统决定。节能、标准、高画质分别最多绘制 1,200、4,400、10,000 名背景观众。画质同时影响分辨率与粒子数量。切到后台停止绘制，音频继续播放。WebGL 2 不可用时自动回退至二维画面。对闪光或镜头运动敏感时，可关闭亮度脉冲和激光，选择固定机位。
 
-## 接入 Cloudy
+## 旧版独立舞台接入 Cloudy
 
 当前适配 [Cloudy 源码版本 dbc1082](https://github.com/nya-owo/cloudy/tree/dbc108249d9fa4986c467bfce9d77cf30b5b0931)。上游的音源插件接口没有提供播放频谱订阅，因此这里提供可选的 Go 源码连接模块。安装模块要重新编译客户端。使用系统音频入口则无需修改 Cloudy。
 
-1. 先打开 Mac 应用或在 Windows 运行 `start.cmd`，确保 Live 在本机 4177 端口运行。
+1. 先打开旧版独立 Mac 应用或在 Windows 运行 `start.cmd`，确保 Live 在本机 4177 端口运行。
 2. 在带连接模块的 Cloudy 客户端中设置 `CLOUDY_LIVE=1` 启动并播放音乐。Windows 本地已有编译版时可双击 `cloudy.cmd`。已启动的其他客户端不一定带有连接模块。只运行一个客户端以避免争用。
 3. 在舞台点「添加音乐 → 连接 Cloudy 播放器」。此时在 Cloudy 控制播放，网页只读数据。若已加入 Cloudy 一起听房间，可从「一起听」或观众席名牌查看成员昵称和座位。点「从这个座位观看」切换视角。
 4. 断开连接可回到独立播放。退出此客户端即可停止本地数据发送。普通启动未设置 `CLOUDY_LIVE=1` 时模块不工作。
@@ -107,7 +128,7 @@ Pop-Location
 
 ## 验证与素材
 
-macOS 可用 `pnpm run test:mac` 离线验证三段频谱和静音，无需录音权限。
+macOS 可用 `pnpm run test:mac:standalone` 离线验证三段频谱和静音，无需录音权限。
 
 `pnpm run build` 后运行 `pnpm test`，覆盖速度估计、静音、段落与拖动一致性、音色差异、房间状态、桥接数据验证、媒体范围请求、Mac 服务端口冲突与退出清理。浏览器运行画面见上图。
 

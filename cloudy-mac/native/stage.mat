@@ -1,0 +1,98 @@
+material {
+    name : Orchestra,
+    shadingModel : unlit,
+    culling : none,
+    requires : [custom0, custom1],
+    variables : [paint, props, xyz],
+    parameters : [
+        { type : float4, name : pulse },
+        { type : float4, name : bands },
+        { type : float4, name : hue },
+        { type : float4, name : eye }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec4 c = getCustom0(), a = getCustom1();
+        vec4 p = materialParams.pulse;
+        vec3 pos = getPosition().xyz;
+        vec3 d = vec3(0.);
+        if(c.a == 3.0 || c.a == 4.0) {
+            float wave = sin(p.x*2.2+a.z*6.0);
+            d.x = wave*.15*a.w;
+            d.y = (.22*p.y+.11*wave)*a.w;
+            if(c.a == 4.0) {
+                float nearSize = length(pos-materialParams.eye.xyz);
+                vec3 front = normalize(materialParams.eye.xyz-pos);
+                vec3 right = normalize(cross(vec3(0.,1.,0.),front));
+                d += right*a.x*max(.045,nearSize*.00088);
+                d += cross(front,right)*a.y*max(.074,nearSize*.0012);
+                c.rgb *= (1.1+.75*sin(a.z*55.0+p.x*1.7)) * (1.0+2.0*p.y);
+            }
+        }
+        if(c.a == 5.0) {
+            float turn=.39*sin(p.x*.25);
+            mat2 m=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+            d.xz = m*pos.xz-pos.xz;
+            c.xz=m*c.xz;
+        }
+        material.worldPosition.xyz += d;
+        material.xyz = vec4(pos+d,1.);
+        material.paint = c;
+        material.props = a;
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c=variable_paint, a=variable_props, p=materialParams.pulse;
+        vec3 h=materialParams.hue.rgb, q=variable_xyz.xyz;
+        vec3 rgb=c.rgb;
+        float t=p.x, hit=p.y, power=p.z;
+        float id=c.a;
+        if (id > .5 && id < 1.5) {
+            // Concentric LED gates in continuous coordinates across the panel seams.
+            vec2 uv=a.xy;
+            float radius=length(uv);
+            float ang=atan(uv.y,uv.x);
+            float f=fract(radius*5.2 - t*.39 - .18*power);
+            float arc=1.0-smoothstep(.008,.036+min(.075,fwidth(f)*.3),abs(f-.5));
+            float filigree=pow(max(0.,sin(ang*63.+2.*sin(radius*8.-t))),24.);
+            float spokes=pow(max(0.,sin(ang*11.+t*.23)),12.);
+            float glow=exp(-5.*abs(f-.5));
+            float mask=.54+.46*cos(radius*3.-t*.48);
+            float lava=.014+.18*pow(.5+.5*sin(9.*ang+sin(t)+radius*12.),3.);
+            rgb=h*(.009+lava+.12*glow+spokes*.11+filigree*.18);
+            rgb+=(h*1.5+vec3(.19,.082,.012))*arc*(1.+1.8*mask);
+            rgb*=.19+.36*power+hit*.62;
+            float shutters=.52+.48*sin(floor((uv.x+1.1)*9.55)*1.4+t*1.38);
+            rgb*=.54+.57*shutters;
+            rgb+=h*materialParams.bands.z*.014;
+            rgb+=vec3(1.4,.35,.031)*exp(-4.*radius);
+            rgb*=1.-.14*step(.92,fract(uv.y*125.));
+        } else if(id>1.5 && id<2.5) {
+            // Glossy runway, interleaved panels, reflections of the gates.
+            float x=q.x;
+            float grain=.5+.5*sin(q.z*147.+7.*sin(x*19.));
+            float gloss=exp(-abs(x)*.28)*(.6+.4*sin(q.z*1.9-t));
+            float seam=step(.018,fract(q.z*.62))*step(.015,fract(x*.60+.5));
+            rgb=(vec3(.012,.013,.020)+(.12+.11*power)*h*gloss*(grain+.15))*seam;
+            rgb+=vec3(.053,.046,.06)*pow(.5+.5*cos(x*1.22),8.)*(.4+grain);
+        } else if(id>4.5 && id<5.5) {
+            // A polished kinetic sculpture with reflected light banks and dark steel panels.
+            vec3 n=normalize(c.xyz);
+            vec3 v=normalize(materialParams.eye.xyz-q);
+            vec3 r=reflect(-v,n);
+            float fres=pow(1.-abs(dot(v,n)),2.);
+            float strip=pow(max(0.,sin(r.x*9.+r.z*2.4+t*.33)),16.);
+            float rim=pow(max(0.,cos(r.z*9.+r.y*4.)),30.);
+            rgb=vec3(.004,.006,.013)+vec3(.24,.28,.36)*(strip+.19*fres)
+                +(h+vec3(.32,.18,.06))*(rim*.72+fres*.33);
+            rgb+=vec3(.64,.58,.5)*pow(max(0.,r.y),12.);
+        } else if (id>5.5) {
+            float wave=.5+.5*cos(a.x*1.75-t*3.4);
+            rgb=mix(c.rgb,h*max(c.r,c.b),a.z)*(.22+wave*.48+hit*.86+power*.38);
+        }
+        material.baseColor=vec4(rgb,1.);
+    }
+}

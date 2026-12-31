@@ -1,0 +1,10 @@
+Cloudy — macOS concert edition, modified 2026-12-31
+Cloudy and this integration are distributed under the GNU AGPL v3.
+Cloudy by nya-owo and contributors
+https://github.com/nya-owo/cloudy/tree/dbc108249d9fa4986c467bfce9d77cf30b5b0931
+Source, modifications, and build instructions for the integrated player
+https://github.com/Mclarenlife/Cloudy_LIVE/tree/main/cloudy-mac
+The modified version adds the 现场 pane and disables stock binary updates.
+Filament 1.82.0 by Google and contributors, Apache License 2.0
+https://github.com/google/filament/releases/tag/v1.82.0
+See Cloudy-LICENSE and Filament-LICENSE in this directory.

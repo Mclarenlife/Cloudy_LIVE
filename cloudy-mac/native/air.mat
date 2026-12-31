@@ -1,0 +1,49 @@
+material {
+    name : Haze,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    requires : [custom0,custom1],
+    variables : [paint,props],
+    parameters : [{ type : float4, name : pulse }]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.paint=getCustom0();
+        material.props=getCustom1();
+    }
+}
+fragment {
+    float hash21(vec2 p) {
+        vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+    }
+    float mist(vec2 x) {
+        vec2 p=floor(x), f=fract(x);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash21(p),hash21(p+vec2(1.,0.)),f.x),
+                   mix(hash21(p+vec2(0.,1.)),hash21(p+vec2(1.,1.)),f.x),f.y);
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 a=variable_props;
+        float t=materialParams.pulse.x;
+        float f;
+        if (variable_paint.a<.5) {
+            float edge=max(0.,1.-abs(a.x));
+            vec2 uv=vec2(a.x*.9+a.z,a.y*21.-t*.43);
+            float fog=.12+.59*mist(uv)+.40*mist(uv*2.7+t*.31)+.19*mist(uv*6.3+t*.7);
+            f=edge*edge*(1.-a.y)*fog/(.63+a.y*1.7);
+        } else if(variable_paint.a<1.5) {
+            vec2 uv=a.xy*vec2(2.6,1.4)+a.z+vec2(-t*.19,t*.08);
+            float n=mist(uv)*.55+mist(2.7*uv)*.32+mist(6.1*uv)*.13;
+            f=pow(max(0.,1.-dot(a.xy,a.xy)),2.)*n*n;
+        } else {
+            float r=length(a.xy);
+            f=exp(-5.*r)+.55*exp(-25.*abs(a.y)-3.*abs(a.x));
+        }
+        material.baseColor=vec4(f*variable_paint.rgb,1.);
+    }
+}

@@ -1,0 +1,199 @@
+diff --git a/internal/app/app.go b/internal/app/app.go
+index e7bc9cb..ab6bd79 100644
+--- a/internal/app/app.go
++++ b/internal/app/app.go
+@@ -229,7 +229,8 @@ type app struct {
+ 	sysOpaque  bool       // the desktop asks for opaque surfaces: Windows's transparency effects off
+ 	mem        memRelease // memory given back when the app is quiet (releaseSoon)
+ 	perf       *perfLog   // what perf.log says of it; nil in tests
+-	npPane     int        // paneLyrics, paneQueue, paneStage, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
++	concert    concertHost
++	npPane     int // paneLyrics, paneQueue, paneStage, paneConcert, paneAnalysis, paneProgram, paneCaptions, paneWall or paneWiki
+ 	// npComments is whether the comments are out, in their drawer at
+ 	// the right of Now Playing (ui_comment_drawer.go).
+ 	npComments bool
+@@ -532,9 +533,8 @@ func Run() error {
+ 	// After the lock, and in the data directory where it stays.
+ 	startCrashLog()
+ 	mygo.App.SetLanguages(appLanguage)
+-	// An isolated profile too, where only its own copy would update and
+-	// only when asked (UpdateChecks is off below).
+-	a.useUpdater()
++	// Stock Cloudy updates would replace the embedded renderer.
++	a.updates = false
+ 	ready := make(chan struct{})
+ 	diag.Start(mygo.App.Version())
+ 	a.perf = &perfLog{graphics: func() ui.GraphicsMemory {
+@@ -798,6 +798,7 @@ func Run() error {
+ 	// Windows leaves an icon in the notification area after its app until
+ 	// the pointer passes over it.
+ 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
++		a.concert.close()
+ 		audio.Release(time.Second)
+ 		a.plugins.close()
+ 		a.tb.scan.stop()
+diff --git a/internal/app/np_test.go b/internal/app/np_test.go
+index 1a7d0c0..69ff04a 100644
+--- a/internal/app/np_test.go
++++ b/internal/app/np_test.go
+@@ -292,7 +292,7 @@ func TestCmdNumberChoosesTab(t *testing.T) {
+ 		keys  []int // from 1, 0 for the last tab
+ 		panes []int
+ 	}{
+-		{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000}), []int{5, 3, 2, 1}, []int{paneWall, paneAnalysis, paneStage, paneLyrics}},
++		{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000}), []int{6, 4, 3, 2, 1}, []int{paneWall, paneConcert, paneAnalysis, paneStage, paneLyrics}},
+ 		{fixtureTrack(2, music.Track{Name: "节目", Duration: 200000, EpisodeID: "9"}), []int{0, 1}, []int{paneQueue, paneProgram}},
+ 	} {
+ 		a := newTestApp()
+diff --git a/internal/app/settings.go b/internal/app/settings.go
+index 2db4f41..1006ccc 100644
+--- a/internal/app/settings.go
++++ b/internal/app/settings.go
+@@ -339,7 +339,8 @@ type settings struct {
+ 	LyricsStage bool `json:"lyricsStage"`
+ 	// StageStyle is how the stage sets its lyrics (stageStyles): empty for
+ 	// Folia's classic, or the id of another of its visualizers.
+-	StageStyle string `json:"stageStyle,omitempty"`
++	StageStyle string             `json:"stageStyle,omitempty"`
++	Concert    concertPreferences `json:"concert,omitempty"`
+ 	// StageIntensity sets how far stage animations move, empty for standard.
+ 	StageIntensity string `json:"stageIntensity,omitempty"`
+ 	// StageSparks throws sparks off each word on the stage as it is sung,
+diff --git a/internal/app/ui_nowplaying.go b/internal/app/ui_nowplaying.go
+index 91b7319..ea3043d 100644
+--- a/internal/app/ui_nowplaying.go
++++ b/internal/app/ui_nowplaying.go
+@@ -67,7 +67,7 @@ func (a *app) npStep() {
+ 		a.npK.Animate(b2f(open), move)
+ 	})
+ 	// The player measures the analysis only while its pane shows.
+-	follow(func() bool { return a.npShown() && a.npPane == paneAnalysis }, func(on, _ bool) {
++	follow(func() bool { return a.npShown() && (a.npPane == paneAnalysis || a.npPane == paneConcert) }, func(on, _ bool) {
+ 		player.SetAnalyzing(on)
+ 		if !on {
+ 			// Shown again, its sleeve is there already, not coming in.
+@@ -214,16 +214,17 @@ func (a *app) nowPlayingView() {
+ 		ui.LiveOpacity(func() float32 { return easeRange(a.npAt(), 0, 0.3) }))
+ 	v.calm = a.npCalmness(root)
+ 	root.Children(func() {
+-		// 换景 draws a set of its own over the whole view.
+-		when(func() bool {
+-			lines, _ := a.shownLyrics()
+-			return a.sceneOn(lines)
+-		}, func() { a.sceneStage(v.tr, v.art(a), now(func() *artwork { return a.npArt }), v.accent) }, func() {
+-			a.backdrop(now(func() *artwork { return a.npArt }), tint, func() float32 {
+-				if glassy() {
+-					return 0.53
+-				}
+-				return 1
++		when(func() bool { return v.pane() == paneConcert }, a.concertView, func() {
++			when(func() bool {
++				lines, _ := a.shownLyrics()
++				return a.sceneOn(lines)
++			}, func() { a.sceneStage(v.tr, v.art(a), now(func() *artwork { return a.npArt }), v.accent) }, func() {
++				a.backdrop(now(func() *artwork { return a.npArt }), tint, func() float32 {
++					if glassy() {
++						return 0.53
++					}
++					return 1
++				})
+ 			})
+ 		})
+ 		// Over the backdrop, which is positioned too: positioned elements
+@@ -240,7 +241,7 @@ func (a *app) nowPlayingView() {
+ // lyrics; a song, lyrics in place of those.
+ func (a *app) npPaneFor(tr *music.Track) int {
+ 	switch program := tr.IsEpisode(); {
+-	case program && (a.npPane == paneWall || a.npPane == paneWiki || a.npPane == paneAnalysis):
++	case program && (a.npPane == paneWall || a.npPane == paneWiki || a.npPane == paneAnalysis || a.npPane == paneConcert):
+ 		return paneQueue
+ 	case program && (a.npPane == paneLyrics || a.npPane == paneStage):
+ 		if a.captionsOn() {
+@@ -263,6 +264,7 @@ const (
+ 	npTall          // the pane under it (#74)
+ 	npStage         // the pane takes the whole view
+ 	npAnalysis
++	npConcert
+ 	npWall
+ )
+ 
+@@ -283,6 +285,8 @@ func (a *app) nowPlayingBody(v *npView) {
+ 	a.npTopButtons(v.controls, groupClose)
+ 	by(func() int {
+ 		switch v.pane() {
++		case paneConcert:
++			return npConcert
+ 		case paneStage:
+ 			return npStage
+ 		case paneAnalysis:
+@@ -296,6 +300,9 @@ func (a *app) nowPlayingBody(v *npView) {
+ 		return npBeside
+ 	}, func(lay int) {
+ 		switch lay {
++		case npConcert:
++			a.concertCaption()
++			a.stageBar(v)
+ 		case npStage:
+ 			// The stage takes the whole view: the lyrics are the show, the
+ 			// controls a slim bar at the foot.
+@@ -778,6 +785,7 @@ func (a *app) npTabsRow(v *npView) {
+ 	row.Children(func() {
+ 		a.paneTabs(v, row)
+ 		when(func() bool { return v.pane() == paneStage }, a.stageStyleButton)
++		when(func() bool { return v.pane() == paneConcert }, a.concertMenu)
+ 		when(wall, a.wallFindField)
+ 	})
+ }
+@@ -812,6 +820,7 @@ const (
+ 	paneWall
+ 	paneWiki
+ 	paneAnalysis
++	paneConcert
+ )
+ 
+ // npTab is a tab of Now Playing: its pane, and what it says.
+@@ -832,7 +841,7 @@ func (a *app) npTabs() []npTab {
+ 	}
+ 	// The comments have no tab: they come out from the right, in their
+ 	// drawer, from the comments button (ui_comment_drawer.go).
+-	tabs := []npTab{{paneLyrics, "歌词"}, {paneStage, "律动"}, {paneAnalysis, "分析"}, {paneQueue, "待播清单"}, {paneWall, "选歌"}}
++	tabs := []npTab{{paneLyrics, "歌词"}, {paneStage, "律动"}, {paneAnalysis, "分析"}, {paneConcert, "现场"}, {paneQueue, "待播清单"}, {paneWall, "选歌"}}
+ 	if wikiShown(a.pl.Current()) {
+ 		tabs = append(tabs, npTab{paneWiki, "百科"})
+ 	}
+@@ -993,7 +1002,10 @@ func (a *app) stageBar(v *npView) {
+ 				a.songMenuOf(v.tr, false, 17, ink, "更多", nil).Style(s.MarginLeft(-10))
+ 			})
+ 			a.transport(just(white), just(white.Alpha(0.45)), just(white), 22)
+-			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
++			ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(12), s.Align(s.Center), s.Justify(s.End)).Children(func() {
++				when(func() bool { return v.pane() == paneConcert && v.w() >= 1100 }, func() {
++					a.npVolume(16, white.Alpha(.8), white.Alpha(.18), white.Alpha(.5))
++				})
+ 				ticks := a.nTicks(here(), false)
+ 				ui.Text(func() string { ticks(); return clock(pl.Position()) + " / " + clock(pl.Duration()) }).
+ 					Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(white.Alpha(0.5)))
+diff --git a/internal/app/updates.go b/internal/app/updates.go
+index 5b863f5..57fab25 100644
+--- a/internal/app/updates.go
++++ b/internal/app/updates.go
+@@ -77,6 +77,10 @@ func (a *app) applyUpdateSource() {
+ // it finds in the update pane, which is in the main window: asked for from
+ // the tray, that may be hidden.
+ func (a *app) checkForUpdates() {
++	if !a.updates {
++		mygo.Shell.OpenExternal("https://github.com/Mclarenlife/Cloudy_LIVE/tree/main/cloudy-mac")
++		return
++	}
+ 	a.showMain()
+ 	a.startCheck(false)
+ }
+@@ -245,7 +249,7 @@ func (a *app) autoCheckUpdates() {
+ 	for wait := startSettles; ; wait = time.Hour {
+ 		time.Sleep(wait)
+ 		mygo.RunOnMain(func() {
+-			if a.updateCheckDue(time.Now()) {
++			if a.updates && a.updateCheckDue(time.Now()) {
+ 				a.update.later = wait != startSettles
+ 				a.startCheck(true)
+ 			}
