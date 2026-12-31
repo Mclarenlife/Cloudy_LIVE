@@ -2,40 +2,46 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 export function random(seed) {
-  return () => ((seed = Math.imul(seed,1664525)+1013904223 >>> 0)/4294967296)
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 
-export function audience(scene,uniforms){
-  const rand=random(2026)
-  const parts=[]
-  function add(geometry,kind,x,y,z=0,angle=0){
-    const g=geometry.index?geometry.toNonIndexed():geometry
+export function audience(scene, uniforms) {
+  const rand = random(2026)
+  const parts = []
+  function add(geometry, kind, x, y, z = 0, angle = 0) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry
     g.deleteAttribute('uv')
-    g.rotateZ(angle).translate(x,y,z)
-    g.setAttribute('part',new T.Float32BufferAttribute(new Array(g.attributes.position.count).fill(kind),1))
+    g.rotateZ(angle).translate(x, y, z)
+    g.setAttribute(
+      'part',
+      new T.Float32BufferAttribute(new Array(g.attributes.position.count).fill(kind), 1),
+    )
     parts.push(g)
   }
-  add(new T.CylinderGeometry(.22,.14,1,6),0,0,.71)
-  add(new T.SphereGeometry(.173,7,5).scale(.95,1.16,1),0,0,1.389)
-  add(new T.CylinderGeometry(.059,.075,.66,4),1,.33,1.32,0,-.44)
-  add(new T.CylinderGeometry(.06,.076,.64,4),3,-.31,1.27,0,.42)
-  add(new T.BoxGeometry(.039,.46,.04),2,.539,1.834,0,-.41)
-  const g=new T.InstancedBufferGeometry().copy(mergeGeometries(parts))
-  const seats=[]
-  for(let r=0;r<95;r++){
-    for(let i=-73;i<=73;i++){
-      let z=10+r*.67+rand()*.35
-      const x=(i+rand()*.52)*.71
-      if((z<30 && Math.abs(x)<(z>24?6:3.4))||rand()<.14) continue
-      const y=Math.max(0,(Math.abs(x)-28)*.35)+Math.max(0,(z-33)*.25)
-      seats.push([x,y,z,rand()*120])
+  add(new T.CylinderGeometry(0.22, 0.14, 1, 6), 0, 0, 0.71)
+  add(new T.SphereGeometry(0.173, 7, 5).scale(0.95, 1.16, 1), 0, 0, 1.389)
+  add(new T.CylinderGeometry(0.059, 0.075, 0.66, 4), 1, 0.33, 1.32, 0, -0.44)
+  add(new T.CylinderGeometry(0.06, 0.076, 0.64, 4), 3, -0.31, 1.27, 0, 0.42)
+  add(new T.BoxGeometry(0.039, 0.46, 0.04), 2, 0.539, 1.834, 0, -0.41)
+  const g = new T.InstancedBufferGeometry().copy(mergeGeometries(parts))
+  const seats = []
+  for (let r = 0; r < 95; r++) {
+    for (let i = -73; i <= 73; i++) {
+      let z = 10 + r * 0.67 + rand() * 0.35
+      const x = (i + rand() * 0.52) * 0.71
+      if ((z < 30 && Math.abs(x) < (z > 24 ? 6 : 3.4)) || rand() < 0.14) continue
+      const y = Math.max(0, (Math.abs(x) - 28) * 0.35) + Math.max(0, (z - 33) * 0.25)
+      seats.push([x, y, z, rand() * 120])
     }
   }
-  for(let i=seats.length-1;i>0;i--){
-    const j=Math.floor(rand()*(i+1));[seats[i],seats[j]]=[seats[j],seats[i]]
+  for (let i = seats.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[seats[i], seats[j]] = [seats[j], seats[i]]
   }
-  g.setAttribute('seat',new T.InstancedBufferAttribute(new Float32Array(seats.flat()),4))
-  const mat=new T.ShaderMaterial({uniforms,vertexShader:`
+  g.setAttribute('seat', new T.InstancedBufferAttribute(new Float32Array(seats.flat()), 4))
+  const mat = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: `
     attribute vec4 seat;
     attribute float part;
     varying vec3 rgb;
@@ -64,8 +70,13 @@ export function audience(scene,uniforms){
         rgb*=.48+.6*drive+.3*hit;
       }
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p+seat.xyz,1.);
-    }`,fragmentShader:`varying vec3 rgb;void main(){gl_FragColor=vec4(rgb,1.);}`})
-  const mesh=new T.Mesh(g,mat)
-  mesh.frustumCulled=false;scene.add(mesh)
-  return fraction=>{g.instanceCount=Math.min(seats.length,Math.floor(10000*fraction))}
+    }`,
+    fragmentShader: `varying vec3 rgb;void main(){gl_FragColor=vec4(rgb,1.);}`,
+  })
+  const mesh = new T.Mesh(g, mat)
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  return (fraction) => {
+    g.instanceCount = Math.min(seats.length, Math.floor(10000 * fraction))
+  }
 }

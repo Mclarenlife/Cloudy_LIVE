@@ -27,9 +27,11 @@ vec3 shift(vec3 c,float a){
   a*=6.283;
   return clamp(c*cos(a)+cross(k,c)*sin(a)+k*dot(k,c)*(1.-cos(a)),0.,1.);
 }`
-export const led = noise+`
+export const led =
+  noise +
+  `
 varying vec2 v;
-uniform float t,hue,energy,hit,aspect,off,side;
+uniform float t,hue,energy,hit,aspect,off,side,timbre,seed,low,high;
 void main(){
   vec2 p=vec2((v.x-.5)*aspect+off,v.y-.27);
   float x=p.x;
@@ -45,7 +47,14 @@ void main(){
   float clouds=fbm(vec2(x*2.+t*.016,y*7.));
   c+=vec3(.6,.14,.32)*(clouds-.46);
   c+=vec3(.35,.23,.32)*pow(max(0.,1.-r),5.);
-  float size=.255+.007*hit+.017*energy;
+  float size=.227+.047*timbre+.007*hit+.023*energy;
+  float angle=atan(s.y,s.x);
+  float petals=3.+floor(seed*2.);
+  float radius=r+.015*low*sin(petals*angle+t*.7)+.009*high*cos(angle*29.-t);
+  float ring=abs(fract((radius-size)*11.-t*.26)-.5);
+  c+=vec3(.49,.22,.51)*exp(-ring*19.)*exp(-5.*abs(r-size))*energy;
+  float veil=sin(5.*x+t*.3+seed)+cos(11.*x+seed+.14*t);
+  c+=vec3(.24,.08,.42)*exp(-8.*abs(y-.42-.14*veil))*high;
   float band=smoothstep(.04,.058,y+.018)+step(.4,fract(y*25.-t*.07))*.8;
   float disc=(1.-smoothstep(size-.002,size+.002,r))*clamp(band+smoothstep(.05,.27,y),0.,1.);
   vec3 sun=mix(vec3(1.,.31,.12),vec3(1.,1.,.82),smoothstep(.0,.46,y));
@@ -73,7 +82,9 @@ void main(){
   c*=.95+.05*cos(v.y*920.);
   gl_FragColor=vec4(shift(c,hue)*(.93+.09*energy+.12*hit),1.);
 }`
-export const sky = noise+`
+export const sky =
+  noise +
+  `
 varying vec2 v;
 uniform float t, hue;
 void main(){
@@ -86,7 +97,9 @@ void main(){
   col+=step(.997,star)*(.08+.4*hash(floor(p*340.)+43.))*(.7+.28*sin(t+star*7234.));
   gl_FragColor=vec4(shift(col,hue),1.);
 }`
-export const fog = noise+`
+export const fog =
+  noise +
+  `
 varying vec2 v;
 uniform float t,hue,energy;
 void main(){
@@ -95,7 +108,9 @@ void main(){
   float a=smoothstep(.22,.78,n)*(1.-smoothstep(.15,1.,length(p)));
   gl_FragColor=vec4(shift(mix(vec3(.25,.08,.95),vec3(1.,.19,.58),n),hue),a*(.32+energy*.33));
 }`
-export const deck=noise+`
+export const deck =
+  noise +
+  `
 varying vec2 v;
 uniform float t,hue,energy,hit,width;
 void main(){
@@ -109,7 +124,7 @@ void main(){
   c*=.76+.24*smoothstep(.0,.02,fract(v.y*12.));
   gl_FragColor=vec4(shift(c,hue),1.);
 }`
-export const shaft=`
+export const shaft = `
 varying vec2 v;
 varying vec3 rgb;
 void main(){

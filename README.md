@@ -1,0 +1,89 @@
+# Cloudy LIVE
+
+把正在播放的音乐变成一场实时 3D 演唱会。将音频拖入舞台，或接入 [Cloudy](https://github.com/nya-owo/cloudy) 的实时频谱。舞台在浏览器中渲染，支持自动导播、手动切换机位和多人观众席。
+
+![Cloudy LIVE 实际运行画面](docs/stage.png)
+
+## 快速开始
+
+Windows 本地项目可以双击 `start.cmd` 启动服务，进入 [本机舞台](http://127.0.0.1:4177)。点播放试听原创电子乐 **Afterglow**，或点「添加音乐」多选本地文件。浏览器能解码的格式均可尝试。推荐当前版本的 Edge 或 Chrome。
+
+从 GitHub 克隆后，在 Node.js 22.12+ 或 24 和 pnpm 11 环境下执行以下命令。
+
+```sh
+git clone https://github.com/Mclarenlife/Cloudy_LIVE.git
+cd Cloudy_LIVE
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm test
+pnpm start
+```
+
+- **离线单人版**　构建后双击 `dist/Cloudy-LIVE.html`。此文件包含脚本、着色器、图标和试听曲，可以单独复制。房间与 Cloudy 数据连接需要通过服务打开。
+- **开发调试**　`pnpm dev` 启动 Vite，供调试前端和本地音乐。需要 WebSocket 或桥接时使用构建后的 `pnpm start`。修改前端后重新构建，刷新浏览器。
+- **系统音乐**　从「添加音乐」选择共享系统或标签页音频，在浏览器弹窗中勾选共享音频。浏览器需要授权屏幕共享，应用只分析音轨，不读取画面。支持范围依系统和浏览器而定。可在来源播放器或浏览器端停止共享。
+
+## 观看和控制
+
+| 操作 | 功能 |
+| --- | --- |
+| 点击右下角 BPM | 查看估算的音乐特征、能量波形和段落，点击段落跳转 |
+| 左下角运镜菜单 | 自动导播或全景、左右摇臂、高空、前排、环绕六个机位 |
+| 智能配色 | 自动跟随音色，或手动选定色相 |
+| 齿轮 | 画质、帧率、观众密度、激光粒子、亮度脉冲和镜头震动 |
+| 空格、左右方向键、M | 播放或暂停、前后跳 5 秒、静音 |
+| F、H | 全屏、沉浸模式。点击画面可以恢复控制栏 |
+
+WebGL 2 默认请求高性能渲染设备，实际使用的 GPU 由浏览器和操作系统决定。节能、标准、高画质分别最多绘制 1,200、4,400、10,000 名背景观众。画质同时影响分辨率与粒子数量。切到后台停止绘制，音频继续播放。WebGL 2 不可用时自动回退至二维画面。对闪光或镜头运动敏感时，可关闭亮度脉冲和激光，选择固定机位。
+
+## 接入 Cloudy
+
+当前适配 [Cloudy 源码版本 dbc1082](https://github.com/nya-owo/cloudy/tree/dbc108249d9fa4986c467bfce9d77cf30b5b0931)。上游的音源插件接口没有提供播放频谱订阅，因此这里提供可选的 Go 源码连接模块。安装模块要重新编译客户端。使用系统音频入口则无需修改 Cloudy。
+
+1. 先运行 `start.cmd`，确保 Live 在本机 4177 端口运行。
+2. 本地已有编译版时双击 `cloudy.cmd`，在启动的 Cloudy 客户端播放音乐。已启动的其他客户端不一定带有连接模块。只运行一个客户端以避免争用。
+3. 在舞台点「添加音乐 → 连接 Cloudy 播放器」。此时在 Cloudy 控制播放，网页只读数据。若已加入 Cloudy 一起听房间，可从「一起听」或观众席名牌查看成员昵称和座位。点「从这个座位观看」切换视角。
+4. 断开连接可回到独立播放。退出此客户端即可停止本地数据发送。普通启动未设置 `CLOUDY_LIVE=1` 时模块不工作。
+
+### 自行编译可选 Windows 客户端
+
+需要 Git、Node.js 和 Go 1.27.5。在本项目根目录的 PowerShell 中运行。下面的命令创建独立源码副本，不覆盖已安装的 Cloudy。脚本会检查插入点并拒绝覆盖同名模块。
+
+```powershell
+$root = (Get-Location).Path
+$src = Join-Path (Split-Path $root) 'cloudy-live-upstream'
+git clone https://github.com/nya-owo/cloudy.git $src
+git -C $src checkout dbc108249d9fa4986c467bfce9d77cf30b5b0931
+node bridge/install.mjs $src
+New-Item -ItemType Directory -Force local-player
+Copy-Item -Recurse -Force "$src/resources" local-player
+Copy-Item "$src/LICENSE" local-player
+Push-Location $src
+go build -ldflags '-s -w -H=windowsgui' -o "$root/local-player/Cloudy-Live.exe" .
+Pop-Location
+.\cloudy.cmd
+```
+
+上游 Cloudy 使用 AGPL-3.0。客户端二进制和上游源码不提交到本仓库。连接模块在主线程读取当前曲名、曲目标识、播放状态、时间、时长、24 段频谱、可用的 BPM，以及一起听成员的 ID 和昵称。后台每秒最多向 `127.0.0.1:4177/cloudy` 发送 20 帧 JSON。服务只向本机同源的 `/feed` 连接转发。不发送账户凭据、文件路径或音频。请仅在可信电脑上启动此本机服务。
+
+## 独立房间
+
+1. 在服务版点「一起听」，填写昵称后创建房间。在同一台设备上可以打开另一个窗口，用邀请链接或 16 位房间码加入。
+2. 在可信局域网内，关闭原服务，运行 `node server.js --lan`。所有人通过房主电脑的局域网地址和 4177 端口访问同一个服务。若房主使用回环地址，分享房间码给其他设备。Cloudy 私有数据入口仍限本机。
+3. 房主控制播放与进度。其他成员需要在自己的设备上添加同名、大小相同的文件。内置试听曲可直接同步。每个房间最多 12 位成员，房主退出后由最早加入的剩余成员接管。
+4. 点击舞台中的名牌查看昵称、角色与座位，或切换至该座位的视角。背景观众由客户端生成，无对应用户账户。
+
+房间由服务在内存中维护。同步消息含昵称、房间成员标识、曲目文件名和字节数、播放状态与进度。音频留在各自设备上。当前使用 HTTP 和 WebSocket，适用于本机和可信局域网，请勿直接映射至公网。独立房间和 Cloudy 自带的一起听是两个入口。
+
+## 演出如何生成
+
+- `src/score.js` 和 `src/worker.js` 从 10 毫秒能量窗估算节拍、瞬态、低频比重与明亮度，再按相对能量变化标注蓄势、高潮等段落。低于 120 MiB 且不超过 15 分钟的可解码曲目优先整曲分析。较大文件、系统音频及 Cloudy 使用实时数据。
+- `src/audio.js` 提取实时 FFT 三频段和突发低频，结合当前播放时间驱动镜头与灯光。房间成员的本地渲染受设备、网络和解码器影响，可能有少量偏差。
+- `src/stage.js`、`src/visual.js` 与 `src/crowd.js` 实现程序化舞台、动态山景日落巨幕、光束、激光、雾、反射、粒子和实例化观众。用歌曲特征和播放位置计算灯组运动与机位。当前共用一个舞台模型。
+- BPM、风格与段落是信号特征估计，可能出现倍速或半速误差。尚未实现语义曲风分类、音轨分离、真实账号主页或关注操作。
+
+## 验证与素材
+
+`pnpm run build` 后运行 `pnpm test`，覆盖速度估计、静音、段落与拖动一致性、音色差异、房间状态、桥接数据验证与媒体范围请求。浏览器运行画面见上图。
+
+舞台、封面与图标标志为程序绘制。试听曲 Afterglow 使用 OpenAI Sound 生成。渲染采用 Three.js，界面图标来自 Lucide，房间采用 ws。离线文件包含所打包的 Three.js 和 Lucide 许可声明。
