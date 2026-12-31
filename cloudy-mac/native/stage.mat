@@ -17,6 +17,7 @@ material {
         { type : sampler2d, name : cover },
         { type : float, name : hasCover },
         { type : sampler2d, name : credits },
+        { type : float4, name : lead },
         { type : sampler2d, name : words }
     ]
 }
@@ -51,11 +52,10 @@ vertex {
             d.xz=m*pos.xz-pos.xz;
             if(c.a==5.) c.xz=m*c.xz;
         }
-        if(c.a==10. && a.x>0. && materialParams.pit.w>1.5){
-            if(a.x<3.5){
+        if(c.a==10. && a.x>0. && a.x<4.5 && materialParams.pit.w>1.5){
+            if(a.x<2.5){
                 float stroke=a.x==1.?p.y:materialParams.accent.w;
-                float angle=.075*sin(p.w*3.14159+a.x*2.)+stroke*.64;
-                if(a.x==3.) angle=.24*sin(p.w*6.28318+a.w)+.23*p.y;
+                float angle=mix(.08+.15*sin(p.w*3.14159+a.x*2.),.548,stroke);
                 vec2 arm=pos.yz-a.yz;
                 d.yz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*arm-arm;
             }else{
@@ -307,10 +307,22 @@ fragment {
             vec3 normal=normalize(cross(dFdx(q),dFdy(q)));
             if(dot(view,normal)<0.)normal=-normal;
             vec3 key=normalize(vec3(.43,1.,.62));
-            float rim=pow(1.-abs(dot(normal,view)),2.);
+            float rim=pow(max(0.,1.-abs(dot(normal,view))),2.);
             float shine=pow(max(0.,dot(normal,normalize(key+view))),16.);
             rgb=c.rgb*(.38+max(0.,dot(normal,key))*1.15+.34*h+.34*hit);
-            rgb+=rim*(.07+.47*z+.23*h)+shine*(.035+c.rgb*.77);
+            rgb+=rim*(.04+.29*z+.12*h)+shine*(.035+c.rgb*.77);
+            if(a.x>5.5){
+                vec2 grid=a.yz*vec2(138.,157.);
+                float thread=.5+.5*sin(grid.x*3.14)*sin(grid.y*3.14);
+                float fine=1.-smoothstep(.45,1.8,length(fwidth(grid)));
+                float shade=.78+.2*a.z-.21*pow(abs(2.*a.y-1.),6.);
+                rgb*=shade*(1.+fine*(thread-.5)*.63);
+            } else if(a.x>4.5){
+                float edge=smoothstep(.54,1.,length(a.yz*vec2(2.55,3.9)));
+                float grain=.5+.5*sin(150.*a.y+2.*sin(a.z*31.+a.y*19.));
+                rgb*=1.-.69*edge;
+                rgb*=a.w>.5?vec3(1.,.96-.58*edge,.89):vec3(.82+.37*grain);
+            }
         } else if(id>8.5) {
             float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;
             float rim=step(.977,abs(a.y*2.-1.));
@@ -333,6 +345,13 @@ fragment {
             rgb=mix(c.rgb,z,.32)*(.62+hit+.4*e);
         } else {
             rgb*=.56+.58*sweep+e*h;
+        }
+        if(q.z< -8. && q.y<=2.13 && id<2.5){
+            vec2 lead=q.xz-materialParams.lead.xz;
+            vec2 band=vec2(abs(q.x)-6.45,q.z+30.3);
+            float shade=exp(-dot(lead,lead)*3.7)+exp(-dot(band,band)*2.8);
+            if(q.z< -28.5 && abs(q.x)<5.)rgb+=h*.022+.021;
+            rgb*=1.-.81*shade;
         }
         material.baseColor=vec4(rgb,1.);
     }

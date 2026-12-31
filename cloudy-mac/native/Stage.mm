@@ -32,8 +32,8 @@ struct Batch {
     Material *material = nullptr;
     utils::Entity entity;
     MaterialInstance *params() { return material->getDefaultInstance(); }
-    void init(Engine &engine, Scene *scene, NSData *blob, Mesh &m) {
-        material = Material::Builder().package(blob.bytes, blob.length).build(engine);
+    void init(Engine &engine, Scene *scene, NSData *blob, Mesh &m, Material *shared = nullptr) {
+        material = shared ? shared : Material::Builder().package(blob.bytes, blob.length).build(engine);
         using Attr = VertexAttribute;
         using Type = VertexBuffer::AttributeType;
         vb = VertexBuffer::Builder()
@@ -60,12 +60,13 @@ struct Batch {
             .build(engine, entity);
         scene->addEntity(entity);
     }
-    void clear(Engine &e) {
+    void clear(Engine &e, bool shared = false) {
         e.destroy(entity);
         utils::EntityManager::get().destroy(entity);
         e.destroy(vb);
         e.destroy(ib);
-        e.destroy(material);
+        if (!shared)
+            e.destroy(material);
     }
 };
 
@@ -77,7 +78,7 @@ struct Concert {
     View *view;
     Camera *camera;
     utils::Entity cameraID;
-    Batch stage, air;
+    Batch stage, air, players;
     Texture *text, *marquee, *cover;
     static constexpr int coverSide = 256;
     NSData *lastCover;
@@ -243,7 +244,57 @@ struct Concert {
         Mesh bowl;
         bowl.stage();
         bowl.stadium();
+        // Typeset the backline names once, using local macOS fonts.
+        constexpr int bw = 256, bh = 80;
+        std::vector<uint8_t> pixels(bw * bh * 2);
+        auto gray = CGColorSpaceCreateDeviceGray();
+        for (int i = 0; i < 2; i++) {
+            auto ctx = CGBitmapContextCreate(pixels.data() + i * bw * bh, bw, bh, 8, bw, gray,
+                                             kCGImageAlphaNone);
+            if (!ctx)
+                continue;
+            [NSGraphicsContext saveGraphicsState];
+            NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx
+                                                                                       flipped:NO];
+            NSString *name = i ? @"aguilar" : @"Marshall";
+            NSFont *font = [NSFont fontWithName:i ? @"AvenirNext-BoldItalic" : @"SnellRoundhand-Black"
+                                           size:112];
+            NSDictionary *attrs = @{
+                NSFontAttributeName : font ?: [NSFont boldSystemFontOfSize:95],
+                NSForegroundColorAttributeName : NSColor.whiteColor
+            };
+            NSSize size = [name sizeWithAttributes:attrs];
+            CGFloat scale = std::min(244. / size.width, 78. / size.height);
+            CGContextScaleCTM(ctx, scale, scale);
+            [name drawAtPoint:NSMakePoint((bw / scale - size.width) * .5,
+                                          (bh / scale - size.height) * .5)
+                withAttributes:attrs];
+            [NSGraphicsContext restoreGraphicsState];
+            CGContextRelease(ctx);
+        }
+        CGColorSpaceRelease(gray);
+        for (int label = 0; label < 3; label++) {
+            const bool bass = label == 0;
+            auto *ink = pixels.data() + (bass ? bw * bh : 0);
+            // Extrude only the letter strokes; the grille is visible
+            // through the counters and the spaces between letters.
+            for (int row = 0; row < bh; row++) {
+                for (int col = 0; col < bw;) {
+                    if (ink[row * bw + col] < 72) {
+                        col++;
+                        continue;
+                    }
+                    int first = col++;
+                    while (col < bw && ink[row * bw + col] >= 72)
+                        col++;
+                    backlineLetter(bowl, label, float(first) / bw, float(col) / bw, float(row) / bh,
+                                   float(row + 1) / bh);
+                }
+            }
+        }
         stage.init(e, scene, solid, bowl);
+        Performance initial(Frame{});
+        players.init(e, scene, nil, initial, stage.material);
         text = Texture::Builder()
                    .width(labelW)
                    .height(2 * labelH)
@@ -289,8 +340,10 @@ struct Concert {
         float aspect = float(w) / h;
         float fov = shot.fov + std::max(0.f, 1.42f - aspect) * 23.f;
         if (f.camera == 10)
-            fov = std::max(fov, 360.f / pi * atanf(10.55f / (17.f * aspect)));
-        if (f.camera == 11) {
+            fov = std::max(fov, 360.f / pi * atanf(10.55f / ((shot.eye.z + 29.5f) * aspect)));
+        if (f.camera == 11 || f.camera == 12)
+            fov = std::max(fov, 360.f / pi * atanf(2.54f / (5.5f * aspect)));
+        if (f.camera == 15) {
             float span = 47.f + .5f * fabsf(shot.eye.x);
             fov = std::max(fov, 360.f / pi * atanf(span / ((shot.eye.z + 30.f) * aspect)));
         }
@@ -298,6 +351,7 @@ struct Concert {
         camera->lookAt(shot.eye, shot.aim);
         F pulse{f.time, f.kick, f.power, f.beat};
         stage.params()->setParameter("pulse", pulse);
+        stage.params()->setParameter("lead", F{leadPosition(f), 0});
         stage.params()->setParameter("bands", F{f.low, f.mid, f.high, f.lift});
         stage.params()->setParameter("hue", F{shot.hue, f.drive});
         stage.params()->setParameter("accent", F{shot.accent, f.spark});
@@ -312,6 +366,8 @@ struct Concert {
         stage.params()->setParameter("pools", pools, roofPairs);
         air.params()->setParameter("pulse", pulse);
         air.params()->setParameter("eye", F{shot.eye, float(lastLeft.length > 0)});
+        Performance band(f);
+        players.vb->setBufferAt(*engine, 0, buffer(band.vertices));
         Mesh beams;
         beams.vertices.reserve(maxAirQuads * 4);
         beams.indices.reserve(maxAirQuads * 6);
@@ -330,6 +386,7 @@ struct Concert {
         e.destroy(view);
         e.destroy(scene);
         e.destroy(renderer);
+        players.clear(e, true);
         stage.clear(e);
         air.clear(e);
         e.destroy(cover);
@@ -434,7 +491,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 40 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 43 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

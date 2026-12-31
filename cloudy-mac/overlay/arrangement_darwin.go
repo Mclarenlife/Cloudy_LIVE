@@ -21,6 +21,7 @@ type concertPart struct {
 type wallCue struct{ start, look int }
 type cameraKey struct{ start, pose int }
 type arrangement struct {
+	steps   []footsteps
 	bursts  []burstCue
 	walls   []wallCue
 	route   []cameraKey
@@ -250,6 +251,7 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 		r.parts = append(r.parts, part)
 	}
 	r.bursts = concertBursts(s)
+	r.blockSinger()
 	r.directVideo()
 }
 
@@ -364,6 +366,7 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 		pref.Palette = r.palette
 	}
 	frame := d.frame(pos, pref, motion)
+	r.steps[s.Index(pos)].apply(&frame)
 	if i := sort.Search(len(r.bursts), func(i int) bool { return r.bursts[i].at > pos }); i > 0 {
 		r.bursts[i-1].apply(&frame, pos)
 	}

@@ -11,7 +11,11 @@ struct Frame {
     float wallFrom, wallTo, wallMix;
     float shotFrom, shotTo, travel;
     float burstAge, burstStrength;
+    float distance, cycles, run;
 };
+} // namespace live
+#include "Performance.hpp"
+namespace live {
 
 struct Shot {
     V eye, aim, hue, accent, theme;
@@ -21,7 +25,7 @@ struct Shot {
         float t = f.time;
         float drift = f.motion == 2 ? sinf(t * .17f) : 0;
         int cam = int(f.camera);
-        if (f.motion < 2 && (cam == 0 || (cam >= 5 && cam != 10)))
+        if (f.motion < 2 && (cam == 0 || ((cam >= 5 && cam <= 9) || cam == 15)))
             cam = 1;
         aim = {0, 7, -6};
         fov = 43;
@@ -42,7 +46,7 @@ struct Shot {
             fov = 63;
             break;
         case 0:
-        case 11: {
+        case 15: {
             // Camera knots use the song timeline. The lyric rail substitutes
             // wider viewpoints without losing the beat-aligned movement.
             struct Pose {
@@ -61,7 +65,7 @@ struct Shot {
                 {{12, 10, 50}, {0, 10, -14}, 40}, {{-15, 13, 49}, {0, 10, -16}, 39},
                 {{-12, 23, 60}, {0, 7, -14}, 38}, {{2, 9, 40}, {0, 10, -16}, 39},
                 {{16, 13, 48}, {0, 10, -17}, 42}};
-            auto poses = cam == 11 ? rail : arena;
+            auto poses = cam == 15 ? rail : arena;
             int from = int(f.shotFrom), to = int(f.shotTo);
             float u = f.travel;
             if (!from || !to) {
@@ -75,17 +79,39 @@ struct Shot {
             float v = u * u * (3 - 2 * u), arch = 4 * v * (1 - v);
             eye = mix(a.eye, b.eye, v);
             eye.x += drift * 1.9f;
-            eye.y += arch * (cam == 11 ? 1.9f : 3.7f);
-            eye.z += arch * (cam == 11 ? 1.4f : -3.f);
+            eye.y += arch * (cam == 15 ? 1.9f : 3.7f);
+            eye.z += arch * (cam == 15 ? 1.4f : -3.f);
             aim = mix(a.aim, b.aim, v);
             fov = a.fov + (b.fov - a.fov) * v - arch * 1.25f;
             break;
         }
-        case 10:
-            eye = {4.4f * drift, 5.1f + .8f * drift, -12.5f};
-            aim = {0, 3.8f, -31};
-            fov = 41;
+        case 11:
+        case 12: {
+            float d = cam == 11 ? -1.f : 1.f;
+            eye = {d * 6.68f + drift * .86f, 3.89f + drift * .16f, -24.72f};
+            aim = {d * 6.8f, 3.43f, -30.3f};
+            fov = 36;
             break;
+        }
+        case 14:
+            eye = {1.84f + drift * .64f, 7.34f, -29.54f};
+            aim = {0, 4.58f, -34.15f};
+            fov = 35;
+            break;
+        case 13: {
+            V lead = leadPosition(f);
+            eye = lead + V{5.6f, 3.12f, 4.77f + drift * .83f};
+            aim = lead + V{0, 1.34f, 0};
+            fov = 31;
+            break;
+        }
+        case 10: {
+            float extension = std::clamp((leadPosition(f).z + 23.f) / 13.f, 0.f, 1.f);
+            eye = {4.4f * drift, 5.1f + .8f * drift - .65f * extension, -12.5f + 10.f * extension};
+            aim = {0, 3.8f - 2.55f * extension, -31};
+            fov = 41 - 6.f * extension;
+            break;
+        }
         case 6: // Track across the apron.
             eye = {24 * drift, 8 + 2 * cosf(t * .17f), 39};
             aim = {drift * 3, 9, -9};

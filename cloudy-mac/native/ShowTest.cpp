@@ -50,10 +50,52 @@ int main() {
             performers.insert(2);
         if (std::abs(v.point.x) < .5f && v.point.z < -34 && v.point.y > 5)
             performers.insert(3);
-        if (std::abs(v.point.x) < .5f && v.point.z > -28 && v.point.y > 4)
-            performers.insert(4);
     }
-    assert(performers.size() == 4);
+    assert(performers.size() == 3);
+    for (bool bass : {true, false}) {
+        Strings instrument(stage, bass);
+        assert(instrument.along.x > .9f);
+        V neck = instrument.pt(instrument.nut, 0, 0);
+        assert(neck.x > instrument.origin.x);
+    }
+    int cloth = 0;
+    for (const auto &v : stage.vertices)
+        if (v.color.w == float(Musician) && v.data.x == 6)
+            cloth++;
+    assert(cloth == 2 * 2 * 4); // Two sloped grille panels per stack
+    Frame rest{};
+    auto fixed = leadPosition(rest);
+    assert(fixed.x == 0 && fixed.z > -29);
+    Performance bind(rest);
+    Frame playing{};
+    playing.beat = 5.4f;
+    playing.drive = .94f;
+    Performance instrumental(playing);
+    assert(instrumental.indices == bind.indices);
+    int frozen = 0;
+    for (size_t k = 0; k < bind.vertices.size(); k++) {
+        V v = bind.vertices[k].point;
+        if (std::abs(v.x) < 1.5f) {
+            assert(length(v - instrumental.vertices[k].point) < .00001f);
+            frozen++;
+        }
+    }
+    assert(frozen > 1000);
+    float loop = runway().distance.back();
+    assert(length(runway().at(0) - runway().at(loop)) < .001f);
+    for (int i = 1; i <= 160; i++) {
+        playing.distance = loop * i / 160;
+        playing.beat += .142f;
+        playing.cycles += .085f;
+        playing.run = i < 80 ? 0 : 1;
+        V lead = leadPosition(playing);
+        assert(lead.z < -9.6f && lead.z > -31.5f);
+        assert(std::abs(lead.x) < (lead.z > -28.5f ? 2.1f : 4.25f));
+        Performance posed(playing);
+        assert(posed.indices == bind.indices && posed.vertices.size() == bind.vertices.size());
+        for (const auto &v : posed.vertices)
+            assert(std::isfinite(v.point.x + v.point.y + v.point.z));
+    }
     Mesh sculpture;
     sculpture.statue();
     std::set<float> finishes;
@@ -71,7 +113,7 @@ int main() {
         assert(std::isfinite(v.point.x + v.point.y + v.point.z));
         assert(v.point.y >= 2.3f && v.point.y < 17);
     }
-    for (float cam : {0.f, 11.f}) {
+    for (float cam : {0.f, 15.f}) {
         for (int i = 1; i <= 9; i++) {
             Frame f{};
             f.camera = cam;
@@ -163,7 +205,7 @@ int main() {
             for (int prev = 0; prev < 6; prev++) {
                 f.previous = prev;
                 f.blend = .5;
-                for (int cam = 1; cam <= 11; cam++) {
+                for (int cam = 1; cam <= 15; cam++) {
                     f.camera = cam;
                     f.time = 7 * cam;
                     f.beat = prev * 9;
