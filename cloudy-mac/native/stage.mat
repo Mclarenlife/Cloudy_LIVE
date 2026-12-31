@@ -13,6 +13,7 @@ material {
         { type : float4, name : pit },
         { type : float4, name : eye },
         { type : float, name : hasText },
+        { type : sampler2d, name : credits },
         { type : sampler2d, name : words }
     ]
 }
@@ -42,7 +43,7 @@ vertex {
             }
         }
         if(c.a==5. || c.a==7.) {
-            float turn=.55*sin(p.x*.25)+.17*sin(.19*p.w);
+            float turn=.09+.36*sin(p.x*.25)+.11*sin(.19*p.w);
             mat2 m=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
             d.xz=m*pos.xz-pos.xz;
             if(c.a==5.) c.xz=m*c.xz;
@@ -194,17 +195,38 @@ fragment {
         } else if(id>4.5 && id<5.5) {
             vec3 n=normalize(c.xyz),r=reflect(-view,n);
             float fres=pow(max(0.,1.-abs(dot(view,n))),2.);
-            // Broad cool key, dark joint material and moving stage reflections.
-            float key=abs(dot(n,normalize(vec3(-.54,.83,.34))));
-            float bank=trace(r.x-.54*sin(t*.42+r.y),9.);
-            float softbox=pow(max(0.,r.y),6.);
-            vec3 steel=vec3(.34,.39,.49)*(.075+.66*key*key+.87*fres);
-            vec3 light=vec3(.81,.85,.96)*(softbox+.55*bank)
-                      +h*(.18+.73*e)*trace(r.z+.32,3.)+z*(.15+.94*hit)*trace(r.y+.23,8.);
-            rgb=(steel+light)*a.x+fres*h*.21;
+            // A reflected horizon, dark pit, overhead softboxes and rows of
+            // luminaires. Keep the body predominantly neutral under colored light.
+            float sky=smoothstep(.02,.12,r.y);
+            float horizon=trace(r.y+.12,16.);
+            float az=atan(r.x,r.z+.0001);
+            float bay=pow(max(0.,cos(az*9.+r.y*.5)),18.);
+            float strip=trace(abs(r.x)-.67,25.)+trace(r.x+.14*r.y+.22,38.);
+            float top=pow(max(0.,r.y),4.);
+            float glint=trace(r.y-.35,40.)*pow(max(0.,cos(az*27.)),4.);
+            float panel=smoothstep(.28,.33,r.y)*smoothstep(.82,.87,1.-abs(r.z));
+            vec3 white=vec3(.88,.95,1.);
+            vec3 env=white*(.008+sky*(.083+.18*abs(r.z))+.13*fres+.74*top+
+                       (bay*.88+strip*1.3)*(.21+sky*.77)+horizon*.28+panel*.2+glint*1.7);
+            env+=mix(h,z,.38)*(horizon*.16+trace(r.y+.49,6.)*.11+bay*(.12+.2*hit));
+            if(a.x>3.5) rgb=env*.16;
+            else if(a.x>2.5) rgb=(env+vec3(.27))*vec3(1.55,.83,.13);
+            else if(a.x>1.5) rgb=vec3(.002,.004,.012)+vec3(.09,.13,.27)*strip*.21;
+            else {
+                float window=abs(sin(az*4.+.13*sin(az*24.)));
+                float shade=.22+.78*smoothstep(.16,.23,window);
+                rgb=env*shade+white*.38*trace(window-.23,36.);
+            }
         } else if(id>5.5 && id<6.5) {
             float wave=.5+.5*cos(a.x*1.75-b*1.74);
             rgb=mix(c.rgb,mix(h,z,.27)*max(c.r,c.b),.68+.32*a.z)*(.075+wave*.19+hit*1.36+e*.23);
+        } else if(id>8.5) {
+            float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;
+            float rim=step(.977,abs(a.y*2.-1.));
+            float edge=pow(abs(a.x*2.-1.),4.);
+            vec3 color=mix(h,z,.28+.44*edge);
+            vec3 base=vec3(.004,.006,.012)+color*(.032+edge*.16+rim*(.42+.37*hit));
+            rgb=mix(base,vec3(1.62)+z*.18,ink);
         } else if(id>7.5) {
             vec2 uv=vec2((a.x-.5)*1.7143,.89-a.y);
             vec3 feed=displayAt(uv);

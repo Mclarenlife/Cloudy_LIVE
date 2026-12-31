@@ -43,11 +43,11 @@ struct Shot {
         case 7:
         case 8:
             // Three dolly heights with a clear sightline to both side walls.
-            eye = {drift * 5, 10 + drift * 2, 48 + 3 * drift};
+            eye = {drift * 5, 11 + drift * 1.5f, 48 + 3 * drift};
             if (cam == 7)
                 eye = {-7 + drift * 6, 20 + drift * 3, 53};
             if (cam == 8)
-                eye = {4 + drift * 3, 6.4f, 44 + 2 * drift};
+                eye = {4 + drift * 3, 9.5f, 44 + 2 * drift};
             aim = {0, 9, -12};
             fov = 41;
             break;
@@ -182,7 +182,7 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             if (look == 4 || look == 3) {
                 for (int i = 0; i < 10; i++) {
                     float u = i / 9.f;
-                    V o{s * (3 + 17 * u), 25.4f - u * u, -37.5f};
+                    V o{s * (3 + 17 * u), 30.3f - u * u, -37.5f};
                     lamp(o, {s * (65 * u - 32), 39 + 9 * sway, 57}, 2.15f, white * .48f, i);
                 }
             }
@@ -217,8 +217,10 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             lamp(o, end, look == 1 ? 1.8f : .66f, c, j + 53);
         }
         if (look == 2 || look == 4 || look == 5) {
-            float turn = .55f * sinf(f.time * .25f) + .17f * sinf(.19f * f.beat);
-            V laser{-sinf(turn) * 1.02f, 14.1f, cosf(turn) * 1.02f};
+            float turn = .09f + .36f * sinf(f.time * .25f) + .11f * sinf(.19f * f.beat);
+            V origin = Figure::world(Figure::head({0, -.43f, 4.71f}));
+            V laser{cosf(turn) * origin.x - sinf(turn) * origin.z, origin.y,
+                    sinf(turn) * origin.x + cosf(turn) * origin.z};
             for (int j = -3; j <= 3; j++)
                 beam(laser, {(-34 + 24 * sway) + j * 2.5f, 6 + 4 * tilt + float(j), 63}, .062f,
                      mix(warm, edge, .44f) * intensity * (1 + f.high + a), j);

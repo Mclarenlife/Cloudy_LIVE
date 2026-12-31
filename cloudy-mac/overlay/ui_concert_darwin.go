@@ -24,7 +24,18 @@ type concertPreferences struct {
 	HideWallLyrics bool
 	Soft           bool
 }
+type concertBanner struct{ title, artist string }
+
+func concertCredits(tr *music.Track) concertBanner {
+	if tr == nil {
+		return concertBanner{}
+	}
+	return concertBanner{strings.TrimSpace(tr.Name), strings.TrimSpace(tr.ArtistNames())}
+}
+
 type concertHost struct {
+	banner        func(uintptr, string, string)
+	lastBanner    concertBanner
 	plan          arrangement
 	view          uintptr
 	lyric         func(uintptr, string, string)
@@ -48,6 +59,7 @@ func (h *concertHost) open() error {
 	}
 	var create func() uintptr
 	purego.RegisterLibFunc(&create, lib, "CLCreate")
+	purego.RegisterLibFunc(&h.banner, lib, "CLBanner")
 	purego.RegisterLibFunc(&h.lyric, lib, "CLLyrics")
 	purego.RegisterLibFunc(&h.draw, lib, "CLDraw")
 	purego.RegisterLibFunc(&h.hide, lib, "CLHide")
@@ -63,6 +75,7 @@ func (h *concertHost) close() {
 		h.release(h.view)
 		h.view = 0
 		h.lastLine = concertText{}
+		h.lastBanner = concertBanner{}
 	}
 }
 
@@ -128,6 +141,7 @@ func (a *app) concertView() {
 		Hidden   bool
 		Track    music.TrackKey
 		Playing  bool
+		Banner   concertBanner
 		Line     concertText
 		Timed    bool
 		Progress int
@@ -144,6 +158,7 @@ func (a *app) concertView() {
 		state := sample{Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || !a.npShown(), Playing: a.pl.Playing()}
 		if tr := a.pl.Current(); tr != nil {
 			state.Track = tr.Key()
+			state.Banner = concertCredits(tr)
 			if state.Style.Palette == 0 {
 				// Query this track's cache key, since npArt may still refer to
 				// the previous track while the new image loads.
@@ -198,6 +213,10 @@ func (a *app) concertView() {
 			colors = concertCover(lastCover)
 		}
 		concertApplyCover(&frame, state.Style, colors)
+		if state.Banner != host.lastBanner {
+			host.banner(host.view, state.Banner.title, state.Banner.artist)
+			host.lastBanner = state.Banner
+		}
 		if state.Line != host.lastLine {
 			host.lyric(host.view, state.Line.left, state.Line.right)
 			host.lastLine = state.Line

@@ -8,8 +8,18 @@ int main() {
     using namespace live;
     Mesh stage;
     stage.stage();
+    int title = 0, artist = 0;
     int mainVertices = 0, leftVertices = 0, rightVertices = 0;
     for (const auto &v : stage.vertices) {
+        if (v.color.w == float(Banner)) {
+            if (v.data.z == 0) {
+                ++title;
+                assert(v.point.y > 24 && std::abs(v.point.x) == 19);
+            } else {
+                ++artist;
+                assert(v.point.y > sideCenter.y + sideHeight * .5f && std::abs(v.point.x) > 19);
+            }
+        }
         if (v.color.w == float(Screen)) {
             ++mainVertices;
             assert(std::abs(v.point.x) == 19);
@@ -25,6 +35,7 @@ int main() {
                 ++leftVertices;
         }
     }
+    assert(title == 4 && artist == 8);
     assert(mainVertices == 4 && leftVertices == 4 && rightVertices == 4);
     Mesh sculpture;
     sculpture.statue();
@@ -36,7 +47,13 @@ int main() {
         assert(std::abs(dot(normal, normal) - 1.f) < .001f);
         finishes.insert(v.data.x);
     }
-    assert(finishes.size() >= 3);
+    assert(finishes.count(Figure::Gold) && finishes.count(Figure::Onyx));
+    for (auto i : sculpture.indices)
+        assert(i < sculpture.vertices.size());
+    for (const auto &v : sculpture.vertices) {
+        assert(std::isfinite(v.point.x + v.point.y + v.point.z));
+        assert(v.point.y >= 2.3f && v.point.y < 17);
+    }
     std::set<size_t> counts;
     Frame f{};
     f.motion = 2;

@@ -78,7 +78,63 @@ struct Concert {
     Camera *camera;
     utils::Entity cameraID;
     Batch stage, air;
-    Texture *text;
+    Texture *text, *marquee;
+    NSString *lastTitle, *lastArtist;
+    static constexpr int stripW = 2304, stripH = 256;
+    // Draw two single-line strips once per track. The side screens share one row.
+    void updateBanner(NSString *title, NSString *artist) {
+        if ([lastTitle isEqualToString:title] && [lastArtist isEqualToString:artist])
+            return;
+        constexpr size_t area = stripW * stripH;
+        auto *pixels = (uint8_t *)calloc(area * 2, 1);
+        if (!pixels)
+            return;
+        lastTitle = [title copy];
+        lastArtist = [artist copy];
+        for (int row = 0; row < 2; row++) {
+            NSString *value = row ? artist : title;
+            if (!value.length)
+                continue;
+            value = [[value componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
+                componentsJoinedByString:@" "];
+            auto gray = CGColorSpaceCreateDeviceGray();
+            auto ctx = CGBitmapContextCreate(pixels + row * area, stripW, stripH, 8, stripW, gray,
+                                             kCGImageAlphaNone);
+            CGColorSpaceRelease(gray);
+            if (!ctx)
+                continue;
+            [NSGraphicsContext saveGraphicsState];
+            NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx
+                                                                                       flipped:NO];
+            // Match font proportions to each physical sign, independent of atlas width.
+            CGFloat width = stripH * (row ? sideWidth / artistHeight : mainWidth / titleHeight);
+            CGContextScaleCTM(ctx, stripW / width, 1);
+            NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+            style.alignment = NSTextAlignmentCenter;
+            style.lineBreakMode = NSLineBreakByTruncatingTail;
+            for (int size = 204; size >= 92; size -= 4) {
+                NSDictionary *attrs = @{
+                    NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightBold],
+                    NSForegroundColorAttributeName : NSColor.whiteColor,
+                    NSParagraphStyleAttributeName : style,
+                    NSKernAttributeName : @(size * .044)
+                };
+                NSSize measured = [value sizeWithAttributes:attrs];
+                if (measured.width > width - 200 && size > 92)
+                    continue;
+                [value drawInRect:NSMakeRect(100, (stripH - measured.height) * .5, width - 200,
+                                             ceil(measured.height) + 2)
+                    withAttributes:attrs];
+                break;
+            }
+            [NSGraphicsContext restoreGraphicsState];
+            CGContextRelease(ctx);
+        }
+        marquee->setImage(
+            *engine, 0,
+            Texture::PixelBufferDescriptor(pixels, area * 2, Texture::Format::R, Texture::Type::UBYTE,
+                                           [](void *data, size_t, void *) { free(data); }));
+    }
     NSString *lastLeft, *lastRight;
     bool initializedText = false;
     static constexpr int labelW = 1536, labelH = 896;
@@ -172,14 +228,22 @@ struct Concert {
                    .format(Texture::InternalFormat::R8)
                    .build(e);
         stage.params()->setParameter("words", text, TextureSampler(TextureSampler::MagFilter::LINEAR));
+        marquee = Texture::Builder()
+                      .width(stripW)
+                      .height(2 * stripH)
+                      .levels(1)
+                      .format(Texture::InternalFormat::R8)
+                      .build(e);
+        stage.params()->setParameter("credits", marquee,
+                                     TextureSampler(TextureSampler::MagFilter::LINEAR));
         Mesh shafts;
         // Preallocate the common quad index pattern. Only submit the active prefix.
         for (int i = 0; i < maxAirQuads; i++)
             shafts.quad({}, {}, {}, {});
         air.init(e, scene, haze, shafts);
         air.params()->setParameter("wall", F{sideCenter, tanf(sideAngle)});
-        air.params()->setParameter("extent",
-                                   F{sideWidth * .5f * cosf(sideAngle), sideHeight * .5f, 0, 0});
+        air.params()->setParameter("extent", F{sideWidth * .5f * cosf(sideAngle), sideHeight * .5f,
+                                               artistHeight * .5f, titleHeight * .5f});
     }
     void draw(Frame f, uint32_t w, uint32_t h) {
         if (!renderer->beginFrame(chain))
@@ -233,6 +297,7 @@ struct Concert {
         stage.clear(e);
         air.clear(e);
         e.destroy(text);
+        e.destroy(marquee);
         e.destroyCameraComponent(cameraID);
         utils::EntityManager::get().destroy(cameraID);
         e.destroy(chain);
@@ -248,7 +313,7 @@ struct Concert {
     BOOL active;
     int generation;
 }
-@property(nonatomic, copy) NSString *line, *rightLine;
+@property(nonatomic, copy) NSString *line, *rightLine, *songTitle, *artist;
 @property(nonatomic, strong) NSData *solid;
 @property(nonatomic, strong) NSData *haze;
 - (void)renderStage;
@@ -281,6 +346,7 @@ struct Concert {
         surface.drawableSize = pixels;
     if (!concert)
         concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
+    concert->updateBanner(self.songTitle ?: @"", self.artist ?: @"");
     concert->updateLabel(self.line ?: @"", self.rightLine ?: @"");
     concert->draw(frameData, pixels.width, pixels.height);
 }
@@ -302,6 +368,13 @@ extern "C" void *CLCreate() {
         v.layer = layer;
         v.wantsLayer = YES;
         return (__bridge_retained void *)v;
+    }
+}
+extern "C" void CLBanner(void *handle, const char *title, const char *artist) {
+    @autoreleasepool {
+        CLStage *v = (__bridge CLStage *)handle;
+        v.songTitle = title ? [NSString stringWithUTF8String:title] : @"";
+        v.artist = artist ? [NSString stringWithUTF8String:artist] : @"";
     }
 }
 extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {

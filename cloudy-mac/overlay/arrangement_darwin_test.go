@@ -1,6 +1,7 @@
 package app
 
 import (
+    "github.com/nya-owo/cloudy/internal/music"
 	"github.com/nya-owo/cloudy/internal/beat"
 	"github.com/nya-owo/cloudy/internal/lyrics"
 	"testing"
@@ -103,4 +104,13 @@ func TestConcertSideScreens(t *testing.T) {
 			t.Errorf("at %ds trans=%t got %+v want %+v", tc.sec, tc.on, got, tc.want)
 		}
 	}
+}
+
+func TestConcertBanner(t *testing.T) {
+    tr:=&music.Track{Name:"  逆光 ",Artists: []music.Artist{{Name:"星"},{Name:"Nova"}}}
+    if got:=concertCredits(tr); got!=(concertBanner{"逆光","星, Nova"}) { t.Fatal(got) }
+    tr.Name="Blue"
+    tr.Artists=nil
+    if got:=concertCredits(tr); got!=(concertBanner{"Blue",""}) { t.Fatal(got) }
+    if got:=concertCredits(nil); got!=(concertBanner{}) { t.Fatal(got) }
 }
