@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.env*
+*.dat
+.DS_Store
+.vscode/
+*.exe
