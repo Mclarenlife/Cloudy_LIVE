@@ -32,6 +32,35 @@ index e7bc9cb..ab6bd79 100644
  		audio.Release(time.Second)
  		a.plugins.close()
  		a.tb.scan.stop()
+diff --git a/internal/app/artwork.go b/internal/app/artwork.go
+index 61e878b..8faf494 100644
+--- a/internal/app/artwork.go
++++ b/internal/app/artwork.go
+@@ -23,10 +23,11 @@ import (
+ // artwork is a cover, decoded and ready to draw, with what the player
+ // derives from it: its color, and a blurred copy to fill a backdrop.
+ type artwork struct {
+-	bmp      *ui.Bitmap
+-	sticker  *stickerAnimation
+-	backdrop *ui.Bitmap
+-	tint     style.Color // the cover's most vivid color
++	concertPixels []byte // cropped RGBA for the two arena walls
++	bmp           *ui.Bitmap
++	sticker       *stickerAnimation
++	backdrop      *ui.Bitmap
++	tint          style.Color // the cover's most vivid color
+ 	// light is how light the cover is on the whole, 0 black to 1 white,
+ 	// for a cover with a backdrop: a dark one is lifted on a light page.
+ 	light float32
+@@ -283,6 +284,8 @@ func artOf(b []byte, url string, backdrop, sticker, animate bool) (*artwork, err
+ 		a.hues, a.corner = coverHues(img), cornerLight(img)
+ 		a.light = meanLight(img)
+ 		a.scene = scene.CoverOf(img)
++		a.concertPixels = concertThumbnail(img)
++		a.size += len(a.concertPixels)
+ 	}
+ 	return a, nil
+ }
 diff --git a/internal/app/np_test.go b/internal/app/np_test.go
 index 1a7d0c0..69ff04a 100644
 --- a/internal/app/np_test.go
@@ -60,7 +89,7 @@ index 2db4f41..1006ccc 100644
  	StageIntensity string `json:"stageIntensity,omitempty"`
  	// StageSparks throws sparks off each word on the stage as it is sung,
 diff --git a/internal/app/ui_nowplaying.go b/internal/app/ui_nowplaying.go
-index 91b7319..ea3043d 100644
+index 91b7319..11eb4d8 100644
 --- a/internal/app/ui_nowplaying.go
 +++ b/internal/app/ui_nowplaying.go
 @@ -67,7 +67,7 @@ func (a *app) npStep() {
@@ -72,7 +101,36 @@ index 91b7319..ea3043d 100644
  		player.SetAnalyzing(on)
  		if !on {
  			// Shown again, its sleeve is there already, not coming in.
-@@ -214,16 +214,17 @@ func (a *app) nowPlayingView() {
+@@ -99,7 +99,6 @@ func (a *app) nowPlayingLayer() {
+ 			return dim
+ 		})))
+ 		// On its way out, the window under it takes the clicks.
+-		full := ui.Box().Style(fills).IgnoreInput(func() bool { return !open() })
+ 		reveal := &nowPlayingReveal{a: a, from: func() ui.Rect {
+ 			from := a.barBox.LayoutBounds()
+ 			if from.W <= 0 {
+@@ -108,6 +107,11 @@ func (a *app) nowPlayingLayer() {
+ 			}
+ 			return from
+ 		}}
++		// Native surfaces cut a hole in the window. Keep it outside the
++		// bitmap effect and clip it to the same animated rectangle.
++		current := lasting(a.pl.Current)
++		when(func() bool { return a.npPaneFor(current()) == paneConcert }, func() { a.concertView(reveal) })
++		full := ui.Box().Style(fills).IgnoreInput(func() bool { return !open() })
+ 		ui.Watch(func() bool { return a.npAt() < 1 }, func(moving, _ bool) {
+ 			if moving {
+ 				full.Effect(reveal)
+@@ -204,7 +208,7 @@ func (a *app) nowPlayingView() {
+ 
+ 	glassy := now(func() bool { return a.settings.GlobalGlass && c.Vibrancy().Get() })
+ 	root := ui.Box().Style(fills, s.TextColor(white), s.Background(func() s.Color {
+-		if glassy() {
++		if glassy() || v.pane() == paneConcert {
+ 			return s.Transparent
+ 		}
+ 		return s.Hex("#0b0b0d")
+@@ -214,16 +218,17 @@ func (a *app) nowPlayingView() {
  		ui.LiveOpacity(func() float32 { return easeRange(a.npAt(), 0, 0.3) }))
  	v.calm = a.npCalmness(root)
  	root.Children(func() {
@@ -86,7 +144,7 @@ index 91b7319..ea3043d 100644
 -					return 0.53
 -				}
 -				return 1
-+		when(func() bool { return v.pane() == paneConcert }, a.concertView, func() {
++		when(func() bool { return v.pane() != paneConcert }, func() {
 +			when(func() bool {
 +				lines, _ := a.shownLyrics()
 +				return a.sceneOn(lines)
@@ -100,7 +158,7 @@ index 91b7319..ea3043d 100644
  			})
  		})
  		// Over the backdrop, which is positioned too: positioned elements
-@@ -240,7 +241,7 @@ func (a *app) nowPlayingView() {
+@@ -240,7 +245,7 @@ func (a *app) nowPlayingView() {
  // lyrics; a song, lyrics in place of those.
  func (a *app) npPaneFor(tr *music.Track) int {
  	switch program := tr.IsEpisode(); {
@@ -109,7 +167,7 @@ index 91b7319..ea3043d 100644
  		return paneQueue
  	case program && (a.npPane == paneLyrics || a.npPane == paneStage):
  		if a.captionsOn() {
-@@ -263,6 +264,7 @@ const (
+@@ -263,6 +268,7 @@ const (
  	npTall          // the pane under it (#74)
  	npStage         // the pane takes the whole view
  	npAnalysis
@@ -117,7 +175,7 @@ index 91b7319..ea3043d 100644
  	npWall
  )
  
-@@ -283,6 +285,8 @@ func (a *app) nowPlayingBody(v *npView) {
+@@ -283,6 +289,8 @@ func (a *app) nowPlayingBody(v *npView) {
  	a.npTopButtons(v.controls, groupClose)
  	by(func() int {
  		switch v.pane() {
@@ -126,7 +184,7 @@ index 91b7319..ea3043d 100644
  		case paneStage:
  			return npStage
  		case paneAnalysis:
-@@ -296,6 +300,9 @@ func (a *app) nowPlayingBody(v *npView) {
+@@ -296,6 +304,9 @@ func (a *app) nowPlayingBody(v *npView) {
  		return npBeside
  	}, func(lay int) {
  		switch lay {
@@ -136,7 +194,7 @@ index 91b7319..ea3043d 100644
  		case npStage:
  			// The stage takes the whole view: the lyrics are the show, the
  			// controls a slim bar at the foot.
-@@ -778,6 +785,7 @@ func (a *app) npTabsRow(v *npView) {
+@@ -778,6 +789,7 @@ func (a *app) npTabsRow(v *npView) {
  	row.Children(func() {
  		a.paneTabs(v, row)
  		when(func() bool { return v.pane() == paneStage }, a.stageStyleButton)
@@ -144,7 +202,7 @@ index 91b7319..ea3043d 100644
  		when(wall, a.wallFindField)
  	})
  }
-@@ -812,6 +820,7 @@ const (
+@@ -812,6 +824,7 @@ const (
  	paneWall
  	paneWiki
  	paneAnalysis
@@ -152,7 +210,7 @@ index 91b7319..ea3043d 100644
  )
  
  // npTab is a tab of Now Playing: its pane, and what it says.
-@@ -832,7 +841,7 @@ func (a *app) npTabs() []npTab {
+@@ -832,7 +845,7 @@ func (a *app) npTabs() []npTab {
  	}
  	// The comments have no tab: they come out from the right, in their
  	// drawer, from the comments button (ui_comment_drawer.go).
@@ -161,7 +219,7 @@ index 91b7319..ea3043d 100644
  	if wikiShown(a.pl.Current()) {
  		tabs = append(tabs, npTab{paneWiki, "百科"})
  	}
-@@ -993,7 +1002,10 @@ func (a *app) stageBar(v *npView) {
+@@ -993,7 +1006,10 @@ func (a *app) stageBar(v *npView) {
  				a.songMenuOf(v.tr, false, 17, ink, "更多", nil).Style(s.MarginLeft(-10))
  			})
  			a.transport(just(white), just(white.Alpha(0.45)), just(white), 22)

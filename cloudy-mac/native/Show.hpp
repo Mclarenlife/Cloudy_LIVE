@@ -8,6 +8,9 @@ struct Frame {
     float screen, lights, soft, fixture;
     float cover[6];
     float roof, density;
+    float wallFrom, wallTo, wallMix;
+    float shotFrom, shotTo, travel;
+    float burstAge, burstStrength;
 };
 
 struct Shot {
@@ -18,10 +21,8 @@ struct Shot {
         float t = f.time;
         float drift = f.motion == 2 ? sinf(t * .17f) : 0;
         int cam = int(f.camera);
-        if (!cam && f.motion == 2) {
-            static const int cut[] = {1, 3, 2, 1, 4, 3, 5, 1};
-            cam = cut[int(f.beat / 16) % 8];
-        }
+        if (f.motion < 2 && (cam == 0 || (cam >= 5 && cam != 10)))
+            cam = 1;
         aim = {0, 7, -6};
         fov = 43;
         switch (cam) {
@@ -40,18 +41,73 @@ struct Shot {
             aim = {0, 0, -5};
             fov = 63;
             break;
-        case 6:
-        case 7:
-        case 8:
-            // Three dolly heights with a clear sightline to both side walls.
-            eye = {drift * 5, 11 + drift * 1.5f, 48 + 3 * drift};
-            if (cam == 7)
-                eye = {-7 + drift * 6, 20 + drift * 3, 53};
-            if (cam == 8)
-                eye = {4 + drift * 3, 9.5f, 44 + 2 * drift};
-            aim = {0, 9, -12};
+        case 0:
+        case 11: {
+            // Camera knots use the song timeline. The lyric rail substitutes
+            // wider viewpoints without losing the beat-aligned movement.
+            struct Pose {
+                V eye, aim;
+                float fov;
+            };
+            static constexpr Pose arena[] = {
+                {{0, 10, 54}, {0, 9, -10}, 43},   {{-7, 5, 25}, {0, 9, 0}, 46},
+                {{24, 29, 54}, {0, 6, -9}, 47},   {{-15, 53, 32}, {0, 4, -5}, 58},
+                {{14, 10, 24}, {0, 9, 0}, 48},    {{-25, 12, 41}, {0, 9, -7}, 48},
+                {{-17, 24, 62}, {0, 7, -10}, 40}, {{1, 7, 35}, {0, 9, -5}, 45},
+                {{29, 10, 40}, {0, 10, -11}, 48}};
+            static constexpr Pose rail[] = {
+                {{0, 11, 48}, {0, 9, -14}, 41},   {{-5, 8, 42}, {0, 9, -13}, 40},
+                {{14, 21, 53}, {0, 10, -18}, 41}, {{-8, 30, 59}, {0, 6, -14}, 42},
+                {{12, 10, 50}, {0, 10, -14}, 40}, {{-15, 13, 49}, {0, 10, -16}, 39},
+                {{-12, 23, 60}, {0, 7, -14}, 38}, {{2, 9, 40}, {0, 10, -16}, 39},
+                {{16, 13, 48}, {0, 10, -17}, 42}};
+            auto poses = cam == 11 ? rail : arena;
+            int from = int(f.shotFrom), to = int(f.shotTo);
+            float u = f.travel;
+            if (!from || !to) {
+                static constexpr int path[] = {3, 1, 6, 8, 9, 7, 2, 1};
+                float k = t / 8;
+                from = path[int(k) % 8];
+                to = path[(int(k) + 1) % 8];
+                u = k - floorf(k);
+            }
+            auto &a = poses[std::clamp(from, 1, 9) - 1], &b = poses[std::clamp(to, 1, 9) - 1];
+            float v = u * u * (3 - 2 * u), arch = 4 * v * (1 - v);
+            eye = mix(a.eye, b.eye, v);
+            eye.x += drift * 1.9f;
+            eye.y += arch * (cam == 11 ? 1.9f : 3.7f);
+            eye.z += arch * (cam == 11 ? 1.4f : -3.f);
+            aim = mix(a.aim, b.aim, v);
+            fov = a.fov + (b.fov - a.fov) * v - arch * 1.25f;
+            break;
+        }
+        case 10:
+            eye = {4.4f * drift, 5.1f + .8f * drift, -12.5f};
+            aim = {0, 3.8f, -31};
             fov = 41;
             break;
+        case 6: // Track across the apron.
+            eye = {24 * drift, 8 + 2 * cosf(t * .17f), 39};
+            aim = {drift * 3, 9, -9};
+            fov = 46;
+            break;
+        case 7: // Descend from a high stand to floor level.
+            eye = {-18 + 8 * drift, 23 + 16 * cosf(t * .19f), 50 + 10 * cosf(t * .19f)};
+            aim = {0, 8, -8};
+            fov = 44;
+            break;
+        case 8:
+            eye = {-4 + 3 * drift, 8 + 2 * drift, 39 + 17 * cosf(t * .18f)};
+            aim = {0, 9, -3};
+            fov = 42;
+            break;
+        case 9: {
+            float arc = .91f * sinf(t * .129f);
+            eye = {39 * sinf(arc), 14 + 5 * drift, 39 * cosf(arc)};
+            aim = {0, 9, -5};
+            fov = 46;
+            break;
+        }
         case 5:
             eye = {sinf(t * .116f) * 23, 8 + drift * 3, cosf(t * .116f) * 23};
             aim = {0, 8, 0};
@@ -314,8 +370,9 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
     // Layers of ground fog spill out from the turntable and the back wall.
     for (float s : {-1.f, 1.f}) {
         for (int i = 0; i < 8; i++) {
-            V o{s * (2 + i * 4.5f), 3.1f, -28 + 3 * cosf(t * .22f + i)};
-            sprite(o, 10, 5 + i % 3, mix(tint, edge, .23f) * (.51f + .57f * f.low), 1, i * 4 + s);
+            V o{s * (2 + i * 4.5f), 3.1f, (i < 2 ? -34.f : -28.f) + 3 * cosf(t * .22f + i)};
+            sprite(o, 10, 5 + i % 3,
+                   mix(tint, edge, .23f) * ((i < 3 ? .44f : 1.f) * (.51f + .57f * f.low)), 1, i * 4 + s);
         }
         for (int i = 0; i < 8; i++) {
             float u = i * .41f + t * .043f;
@@ -327,16 +384,41 @@ inline void direct(Mesh &out, const Frame &f, const Shot &shot) {
             V o{s * (9 + 10.f * i), 6 + 2.f * (i % 2), -25 + 3 * tilt};
             sprite(o, 14, 12, mix(tint, white, .44f) * (.125f + .15f * e), 1, 79 + i);
         }
-        // Expanding short plumes on an energy release, not every drum hit.
-        if (f.soft == 0 && f.cue != f.previous && f.age < 4 && (int(f.cue) == 4 || int(f.cue) == 2) &&
-            level >= 2) {
-            float pressure = sinf(pi * f.age / 4);
-            for (int i = 0; i < 6; i++) {
-                float h = 2 + f.age * (1.8f + e);
-                V o{s * (5.f + i * 5.6f), 1.95f + h * .74f, -28};
-                sprite(o, 1.2f + f.age * .81f, h, mix(white, edge, .36f) * (pressure * 1.9f), 3, i);
-            }
+    }
+    // A single release from the audio timeline, independent of lighting
+    // crossfades. Jet quads stay vertical even from the overhead cameras.
+    if (f.soft != 0 || f.motion < 2 || f.burstStrength <= 0 || f.burstAge < 0 || f.burstAge >= 2.2f)
+        return;
+    auto jet = [&](V base, float scale, float seed) {
+        float age = f.burstAge - .038f * (1 + cosf(seed * 3.9f));
+        if (age <= 0)
+            return;
+        float force = f.burstStrength * (.91f + .09f * sinf(seed * 16));
+        float rise = std::min(1.f, age * 6);
+        float burn = rise * std::clamp((.94f - age) * 2.6f, 0.f, 1.f);
+        if (burn > 0) {
+            V across = normalize(cross(shot.eye - base, V{0, 1, 0}));
+            float height = scale * (.35f + .65f * force) * (.22f + .78f * burn);
+            auto flame = [&](float x, float y) {
+                V p = base + across * x * (scale * .165f) + V{0, height * y, 0};
+                return Vertex{p, F{V{3.5f, 1.05f, .085f} * (burn * force), 5}, {x, y, seed, age}};
+            };
+            out.quad(flame(-1, 0), flame(1, 0), flame(1, 1), flame(-1, 1));
+            sprite(base + V{0, .38f, 0}, 2.7f, 1.9f, V{2.7f, .59f, .066f} * (force * burn), 2, seed);
         }
+        float tail = rise * std::max(0.f, 1 - age / 2.12f);
+        V plume = base + V{age * .57f, scale * (.46f * rise + .5f * age), 0};
+        V heat = mix(mix(white, tint, .44f), V{1, .31f, .066f}, burn);
+        sprite(plume, 1.25f + age * 1.63f, scale * (.31f + .35f * age), heat * (2.5f * tail * force), 3,
+               seed);
+    };
+    for (float side : {-1.f, 1.f})
+        for (int i = 0; i < 7; i++)
+            jet({side * ((i == 0 ? 3.32f : 5.28f + 5.f * i)), 1.85f, -27.24f}, 7.5f,
+                21 + (i + 1) * side);
+    for (int i = 0; i < 12; i++) {
+        float theta = (i + .5f) * pi / 6;
+        jet({6.14f * cosf(theta), 2.31f, 6.14f * sinf(theta)}, 4.64f, float(i));
     }
 }
 } // namespace live

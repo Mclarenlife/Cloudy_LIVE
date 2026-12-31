@@ -78,7 +78,30 @@ struct Concert {
     Camera *camera;
     utils::Entity cameraID;
     Batch stage, air;
-    Texture *text, *marquee;
+    Texture *text, *marquee, *cover;
+    static constexpr int coverSide = 256;
+    NSData *lastCover;
+    bool coverInitialized = false;
+    void updateCover(NSData *data) {
+        if (coverInitialized && lastCover == data)
+            return;
+        constexpr size_t bytes = coverSide * coverSide * 4;
+        bool valid = data.length == bytes;
+        stage.params()->setParameter("hasCover", float(valid));
+        if (valid || !coverInitialized) {
+            auto *copy = calloc(bytes, 1);
+            if (!copy)
+                return;
+            if (valid)
+                memcpy(copy, data.bytes, bytes);
+            cover->setImage(
+                *engine, 0,
+                Texture::PixelBufferDescriptor(copy, bytes, Texture::Format::RGBA, Texture::Type::UBYTE,
+                                               [](void *ptr, size_t, void *) { free(ptr); }));
+        }
+        lastCover = data;
+        coverInitialized = true;
+    }
     NSString *lastTitle, *lastArtist;
     static constexpr int stripW = 2304, stripH = 256;
     // Draw two single-line strips once per track. The side screens share one row.
@@ -112,7 +135,7 @@ struct Concert {
             NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
             style.alignment = NSTextAlignmentCenter;
             style.lineBreakMode = NSLineBreakByTruncatingTail;
-            for (int size = 148; size >= 92; size -= 4) {
+            for (int size = 116; size >= 80; size -= 4) {
                 NSDictionary *attrs = @{
                     NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightBold],
                     NSForegroundColorAttributeName : NSColor.whiteColor,
@@ -120,7 +143,7 @@ struct Concert {
                     NSKernAttributeName : @(size * .044)
                 };
                 NSSize measured = [value sizeWithAttributes:attrs];
-                if (measured.width > width - 200 && size > 92)
+                if (measured.width > width - 200 && size > 80)
                     continue;
                 [value drawInRect:NSMakeRect(100, (stripH - measured.height) * .5, width - 200,
                                              ceil(measured.height) + 2)
@@ -152,7 +175,7 @@ struct Concert {
             style.lineBreakMode = NSLineBreakByWordWrapping;
             NSStringDrawingOptions opts =
                 NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading;
-            for (int size = 150; size >= 30; size -= 4) {
+            for (int size = 114; size >= 30; size -= 4) {
                 NSDictionary *attrs = @{
                     NSFontAttributeName : [NSFont systemFontOfSize:size weight:NSFontWeightSemibold],
                     NSForegroundColorAttributeName : NSColor.whiteColor,
@@ -236,6 +259,13 @@ struct Concert {
                       .build(e);
         stage.params()->setParameter("credits", marquee,
                                      TextureSampler(TextureSampler::MagFilter::LINEAR));
+        cover = Texture::Builder()
+                    .width(coverSide)
+                    .height(coverSide)
+                    .levels(1)
+                    .format(Texture::InternalFormat::SRGB8_A8)
+                    .build(e);
+        stage.params()->setParameter("cover", cover, TextureSampler(TextureSampler::MagFilter::LINEAR));
         Mesh shafts;
         // Preallocate the common quad index pattern. Only submit the active prefix.
         for (int i = 0; i < maxAirQuads; i++)
@@ -258,7 +288,9 @@ struct Concert {
         view->setBloomOptions(glow);
         float aspect = float(w) / h;
         float fov = shot.fov + std::max(0.f, 1.42f - aspect) * 23.f;
-        if (f.camera >= 6) {
+        if (f.camera == 10)
+            fov = std::max(fov, 360.f / pi * atanf(10.55f / (17.f * aspect)));
+        if (f.camera == 11) {
             float span = 47.f + .5f * fabsf(shot.eye.x);
             fov = std::max(fov, 360.f / pi * atanf(span / ((shot.eye.z + 30.f) * aspect)));
         }
@@ -270,8 +302,8 @@ struct Concert {
         stage.params()->setParameter("hue", F{shot.hue, f.drive});
         stage.params()->setParameter("accent", F{shot.accent, f.spark});
         float screen = f.screen > 0 && f.screen <= 6 ? f.screen - 1 : -1;
-        stage.params()->setParameter("show", F{screen < 0 ? f.previous : screen,
-                                               screen < 0 ? f.cue : screen, shot.blend, f.soft});
+        stage.params()->setParameter("show", F{screen < 0 ? f.wallFrom : screen,
+                                               screen < 0 ? f.wallTo : screen, f.wallMix, f.soft});
         stage.params()->setParameter("pit", F{f.width, f.seed, f.fixture, f.motion});
         stage.params()->setParameter("eye", F{shot.eye, 1});
         F pools[roofPairs];
@@ -300,6 +332,7 @@ struct Concert {
         e.destroy(renderer);
         stage.clear(e);
         air.clear(e);
+        e.destroy(cover);
         e.destroy(text);
         e.destroy(marquee);
         e.destroyCameraComponent(cameraID);
@@ -318,6 +351,7 @@ struct Concert {
     int generation;
 }
 @property(nonatomic, copy) NSString *line, *rightLine, *songTitle, *artist;
+@property(nonatomic, strong) NSData *coverPixels;
 @property(nonatomic, strong) NSData *solid;
 @property(nonatomic, strong) NSData *haze;
 - (void)renderStage;
@@ -350,6 +384,7 @@ struct Concert {
         surface.drawableSize = pixels;
     if (!concert)
         concert = std::make_unique<live::Concert>(surface, self.solid, self.haze);
+    concert->updateCover(self.coverPixels);
     concert->updateBanner(self.songTitle ?: @"", self.artist ?: @"");
     concert->updateLabel(self.line ?: @"", self.rightLine ?: @"");
     concert->draw(frameData, pixels.width, pixels.height);
@@ -374,6 +409,14 @@ extern "C" void *CLCreate() {
         return (__bridge_retained void *)v;
     }
 }
+extern "C" void CLCover(void *handle, const uint8_t *pixels, int32_t length) {
+    @autoreleasepool {
+        CLStage *v = (__bridge CLStage *)handle;
+        constexpr int size = live::Concert::coverSide;
+        v.coverPixels =
+            pixels && length == size * size * 4 ? [NSData dataWithBytes:pixels length:length] : nil;
+    }
+}
 extern "C" void CLBanner(void *handle, const char *title, const char *artist) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
@@ -391,7 +434,7 @@ extern "C" void CLLyrics(void *handle, const char *utf8, const char *right) {
 extern "C" void CLDraw(void *handle, const float *state) {
     @autoreleasepool {
         CLStage *v = (__bridge CLStage *)handle;
-        static_assert(sizeof(live::Frame) == 32 * sizeof(float));
+        static_assert(sizeof(live::Frame) == 40 * sizeof(float));
         memcpy(&v->frameData, state, sizeof(live::Frame));
         if (!v->active) {
             v->active = YES;

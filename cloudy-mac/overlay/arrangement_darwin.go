@@ -18,7 +18,12 @@ type concertPart struct {
 	level float32
 	shots []int
 }
+type wallCue struct{ start, look int }
+type cameraKey struct{ start, pose int }
 type arrangement struct {
+	bursts  []burstCue
+	walls   []wallCue
+	route   []cameraKey
 	score   *beat.ConcertScore
 	parts   []concertPart
 	first   *lyrics.Line
@@ -222,28 +227,115 @@ func (r *arrangement) prepare(s *beat.ConcertScore, lines []lyrics.Line, shift t
 	}
 	for i, p := range phrases {
 		e := p.energy()
-		part := concertPart{p.start, "主歌", 5, .42, []int{1, 2}}
+		part := concertPart{p.start, "主歌", 5, .42, []int{1, 6, 7, 2}}
 		switch {
 		case (vocalStart >= 4*time.Second && s.Time(p.end) <= vocalStart+time.Second) || (i == 0 && p.repeat < .25 && (p.voice < .1 || e < mean*.77)):
-			part = concertPart{p.start, "前奏", 0, .24, []int{3, 1}}
+			part = concertPart{p.start, "前奏", 0, .24, []int{3, 1, 8, 6}}
 		case i == len(phrases)-1 && e < mean*.85 && p.repeat < .16:
 			part = concertPart{p.start, "尾奏", 0, .19, []int{1, 3}}
 		case i == peakIndex && peak > mean*1.07 && peak > .21:
-			part = concertPart{p.start, "高潮", 4, 1, []int{1, 2, 3}}
+			part = concertPart{p.start, "高潮", 4, 1, []int{8, 2, 3, 9}}
 		case p.repeat > .41 || (e > mean*1.05 && (len(repeats) == 0 || p.repeat > .14) && recurrence(i) && e > .22):
-			part = concertPart{p.start, "副歌", 2, .82, []int{1, 3, 2}}
+			part = concertPart{p.start, "副歌", 2, .82, []int{7, 3, 6, 8}}
 		case i+1 < len(phrases) && phrases[i+1].energy() > e+.095 && p.rise > .045 && i > 0:
-			part = concertPart{p.start, "铺垫", 3, .60, []int{2, 1}}
+			part = concertPart{p.start, "铺垫", 3, .60, []int{6, 2, 1}}
 		case (len(repeats) > 0 && p.voice < .07) || (i > 0 && e < mean*.74):
-			part = concertPart{p.start, "间奏", 1, .32, []int{3, 4}}
+			part = concertPart{p.start, "间奏", 1, .32, []int{3, 4, 9, 6}}
 		case len(repeats) == 0:
-			part = concertPart{p.start, "主题", 5, .48, []int{1, 2, 3}}
+			part = concertPart{p.start, "主题", 5, .48, []int{8, 2, 3, 9}}
 		}
 		if len(r.parts) > 0 && r.parts[len(r.parts)-1].name == part.name {
 			continue
 		}
 		r.parts = append(r.parts, part)
 	}
+	r.bursts = concertBursts(s)
+	r.directVideo()
+}
+
+// A light cue is only a suggestion at a confirmed change of texture.
+func concertWallLook(cue int, density float32, prev int) int {
+	if cue != prev {
+		return cue
+	}
+	if density > .76 {
+		return 4
+	}
+	if density > .53 {
+		return 2
+	}
+	if density > .30 {
+		return 5
+	}
+	return 0
+}
+
+func (r *arrangement) directVideo() {
+	s := r.score
+	r.route = nil
+	r.walls = []wallCue{{0, r.parts[0].cue}}
+	// Require two sustained bars away from the held baseline. Never cut on
+	// just a lyric boundary, camera change or a transient drum fill.
+	base := (r.density[0] + r.density[min(1, len(r.density)-1)]) * .5
+	last := 0
+	part, step, next := 0, 0, 0
+	for i, level := range r.density {
+		start := s.Bars[i]
+		if part+1 < len(r.parts) && start >= r.parts[part+1].start {
+			part++
+			step = 0
+		}
+		section := r.parts[part]
+		if i >= next {
+			pose := section.shots[step%len(section.shots)]
+			if len(r.route) > 0 && pose == r.route[len(r.route)-1].pose {
+				step++
+				pose = section.shots[step%len(section.shots)]
+			}
+			r.route = append(r.route, cameraKey{start, pose})
+			step++
+			hold := 4
+			if section.level > .7 {
+				hold = 3
+			}
+			if s.BPM > 144 {
+				hold++
+			}
+			next = i + hold
+		}
+		if i-last < 8 || i+1 == len(r.density) {
+			continue
+		}
+		delta, nextDelta := level-base, r.density[i+1]-base
+		if concertAbs(delta) < .13 || concertAbs(nextDelta) < .13 || delta*nextDelta <= 0 {
+			continue
+		}
+		mean := (level + r.density[i+1]) * .5
+		prev := r.walls[len(r.walls)-1].look
+		if look := concertWallLook(section.cue, mean, prev); look != prev {
+			r.walls = append(r.walls, wallCue{start, look})
+			last, base = i, mean
+		}
+	}
+}
+
+func (r *arrangement) videoAt(frame *concertFrame, index int) {
+	s := r.score
+	phase := s.Points[index].Phase
+	k := sort.Search(len(r.walls), func(i int) bool { return r.walls[i].start > index }) - 1
+	w := r.walls[k]
+	frame[32], frame[33] = float32(r.walls[max(0, k-1)].look), float32(w.look)
+	frame[34] = clamp01((phase - s.Points[w.start].Phase) / 4)
+	n := sort.Search(len(r.route), func(i int) bool { return r.route[i].start > index }) - 1
+	a, b := r.route[n], r.route[min(n+1, len(r.route)-1)]
+	// Cut to the apron on a phrase boundary. Interpolating the full
+	// distance from the stands would pass through the central sculpture.
+	// The timed-lyrics rail overrides this in concertView.
+	if frame[8] == 0 && n%6 == 2 && b.start > a.start {
+		frame[8] = 10
+	}
+	frame[35], frame[36] = float32(a.pose), float32(b.pose)
+	frame[37] = clamp01((phase - s.Points[a.start].Phase) / max(1, s.Points[b.start].Phase-s.Points[a.start].Phase))
 }
 
 func (r *arrangement) partAt(pos time.Duration) int {
@@ -259,7 +351,6 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 	pulse := s.Points[s.Index(pos+30*time.Millisecond)]
 	j := r.partAt(pos)
 	part := r.parts[j]
-	age := max(0, point.Phase-s.Points[part.start].Phase)
 	prior := r.parts[max(0, j-1)]
 	d := conductor{low: point.Bass, mid: point.Mid, high: point.Air, energy: point.Power, width: point.Width,
 		drive: clamp01(part.level * (.25 + .84*point.Power)), fixture: part.level, beat: float64(point.Phase), lastCut: float64(s.Points[part.start].Phase),
@@ -269,17 +360,16 @@ func (r *arrangement) frame(pos time.Duration, pref concertPreferences, motion i
 		left := s.Points[next.start].Phase - point.Phase
 		d.lift = clamp01((1 - left/4) * max(0, next.level-part.level) * 2)
 	}
-	if pref.Camera == 0 && motion == 2 {
-		hold := 16
-		if part.level > .7 {
-			hold = 8
-		}
-		pref.Camera = part.shots[(int(age)/hold)%len(part.shots)]
-	}
 	if pref.Palette == 0 || pref.Palette == 4 {
 		pref.Palette = r.palette
 	}
 	frame := d.frame(pos, pref, motion)
+	if i := sort.Search(len(r.bursts), func(i int) bool { return r.bursts[i].at > pos }); i > 0 {
+		r.bursts[i-1].apply(&frame, pos)
+	}
+	if motion == 2 {
+		r.videoAt(&frame, s.Index(pos))
+	}
 	frame[roofChannel] = concertRoof(s.BPM)
 	// Fade in the new bank during beat one. Lookups remain deterministic on seek.
 	bar := max(0, min(len(r.density)-1, sort.SearchInts(s.Bars, s.Index(pos)+1)-1))

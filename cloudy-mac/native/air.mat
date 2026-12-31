@@ -58,7 +58,17 @@ fragment {
         float t=materialParams.pulse.x,mode=variable_paint.a;
         vec3 q=variable_space.xyz;
         float f;
-        if(mode>3.5){
+        vec3 color=variable_paint.rgb;
+        if(mode>4.5){
+            float height=a.y;
+            vec3 uv=vec3(a.x*2.,height*4.-a.w*7.,a.z);
+            float n=mist(uv)*.56+.30*mist(uv*2.7)+.14*mist(uv*6.9);
+            float x=abs(a.x+(n-.5)*height*.72);
+            float width=(.16+.44*sin(height*3.14)+.64*(n-.5))*(1.-height);
+            f=(1.-smoothstep(width*.33,max(.03,width+.09),x))*(1.-smoothstep(.45,1.,height));
+            f+=.15*exp(-x*5.)*(1.-height);
+            color*=mix(vec3(.85,.38,.18),vec3(1.9,3.,9.),f*(1.-height));
+        } else if(mode>3.5){
             float x=abs(a.x/max(.001,a.w));
             float edge=sqrt(max(0.,1.-x*x))*(1.-smoothstep(.68,1.,x));
             float fog=mist(q*.24+vec3(.17*t,-.13*t,.05*t));
@@ -96,6 +106,6 @@ fragment {
             mask=max(mask,title);
         }
         f*=1.-(mode>3.5?.66:.87)*mask;
-        material.baseColor=vec4(f*variable_paint.rgb,1.);
+        material.baseColor=vec4(f*color,1.);
     }
 }

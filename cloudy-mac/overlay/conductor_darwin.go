@@ -9,7 +9,7 @@ import (
 )
 
 // The fields cross the native boundary in the order of live::Frame.
-type concertFrame = [32]float32
+type concertFrame = [40]float32
 
 // The last two channels follow the six cover components.
 const (
@@ -80,6 +80,12 @@ func concertSample(p *player.Player) (concertAudio, bool) {
 }
 
 type conductor struct {
+	burst         liveBurst
+	wall, oldWall int
+	wallBeat      float64
+	wallLevel     float32
+	wallSet       bool
+
 	track                             music.TrackKey
 	prev, nextWave                    time.Duration
 	beat, lastCut, tempo              float64
@@ -158,6 +164,7 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	d.density = lerp(d.density, concertDensity(d.low, d.mid, d.high, d.attacks, d.width), blend(1.15))
 	d.drive = clamp01(.76*d.energy + .29*d.attacks + 1.95*(d.energy-d.slow) + .21*d.lift)
 	if !d.ready {
+		d.wallBeat = d.beat
 		d.ready = true
 		d.cue = d.selectCue()
 		d.previous = d.cue
@@ -173,6 +180,15 @@ func (d *conductor) advance(s concertAudio, dt float64) {
 	}
 	bar := int(old/4) != int(d.beat/4)
 	hit := s.synced || int(old) != int(d.beat)
+	// The streaming path uses the same independent hold as a scored song.
+	// Let density settle before choosing the baseline, then decide on downbeats.
+	if bar && !d.wallSet {
+		d.wallLevel, d.wallSet = d.density, true
+	} else if bar && d.beat-d.wallBeat >= 32 && concertAbs(d.density-d.wallLevel) >= .16 {
+		if next := concertWallLook(d.cue, d.density, d.wall); next != d.wall {
+			d.oldWall, d.wall, d.wallBeat, d.wallLevel = d.wall, next, d.beat, d.density
+		}
+	}
 	strong := d.energy-d.slow > .12 || d.slow-d.energy > .14 || d.lift > .56
 
 	if age >= 3.85 && ((strong && hit) || (age >= 15.85 && bar && (d.energy-d.slow > .07 || d.slow-d.energy > .07))) {
@@ -207,6 +223,7 @@ func (d *conductor) read(p *player.Player, pref concertPreferences, motion int) 
 	}
 	if s, ok := concertSample(p); ok && (!d.ready || dt > 0) {
 		d.advance(s, dt)
+		d.burst.observe(pos, dt, s.loud)
 	} else if p.Playing() && dt > 0 {
 		d.beat += dt * d.tempo / 60
 		d.kick *= float32(math.Exp(-dt * 7))
@@ -215,7 +232,9 @@ func (d *conductor) read(p *player.Player, pref concertPreferences, motion int) 
 	if pref.Palette == 0 || pref.Palette == 4 {
 		pref.Palette = 1
 	}
-	return d.frame(pos, pref, motion)
+	f := d.frame(pos, pref, motion)
+	d.burst.cue.apply(&f, pos)
+	return f
 }
 
 func (d *conductor) frame(pos time.Duration, pref concertPreferences, motion int) concertFrame {
@@ -244,5 +263,8 @@ func (d *conductor) frame(pos time.Duration, pref concertPreferences, motion int
 	frame := concertFrame{t, kick, energy, beat, lo, mid, hi, lift, float32(camera), float32(pref.Quality + 1), float32(motion), float32(pref.Palette),
 		float32(cue), float32(previous), blend, drive, spark, width, age, d.seed, float32(pref.Screen), float32(pref.Lights), soft, d.fixture}
 	frame[roofChannel], frame[densityChannel] = d.roof, d.density
+	if motion == 2 {
+		frame[32], frame[33], frame[34] = float32(d.oldWall), float32(d.wall), clamp01(float32(d.beat-d.wallBeat)/4)
+	}
 	return frame
 }

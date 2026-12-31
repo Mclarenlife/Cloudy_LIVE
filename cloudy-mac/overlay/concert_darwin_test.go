@@ -1,6 +1,8 @@
 package app
 
 import (
+	"image"
+	"image/color"
 	"testing"
 	"time"
 
@@ -113,5 +115,30 @@ func TestConcertPhraseAndSeek(t *testing.T) {
 	d.reset(music.TrackKey{}, 9*time.Second)
 	if d.ready || d.lift != 0 || d.kick != 0 || d.drive != 0 || d.lastCut != d.beat {
 		t.Fatal("stale activity after seek")
+	}
+}
+
+func TestConcertAperture(t *testing.T) {
+	from, box := ui.Rect{X: 38, Y: 606, W: 924, H: 74}, ui.Rect{W: 1000, H: 700}
+	for _, k := range []float32{0, .17, .55, .91, 1, .72, .25, .81, 0} {
+		clip, inner, r := concertAperture(from, box, k)
+		if clip != lerpRect(from, box, k) || clip.X+inner.X != 0 || clip.Y+inner.Y != 0 || inner.W != box.W || inner.H != box.H || r != from.H*.5*(1-k) {
+			t.Fatalf("stage stretched at %f: %v %v", k, clip, inner)
+		}
+	}
+}
+func TestConcertThumbnail(t *testing.T) {
+	if concertThumbnail(nil) != nil {
+		t.Fatal("empty cover")
+	}
+	img := image.NewRGBA(image.Rect(4, 7, 12, 11))
+	for y := 7; y < 11; y++ {
+		for x := 6; x < 10; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 184, G: 34, B: 82, A: 255})
+		}
+	}
+	p := concertThumbnail(img)
+	if len(p) != concertCoverSize*concertCoverSize*4 || p[0] != 184 || p[len(p)-1] != 255 {
+		t.Fatal("crop or channel order")
 	}
 }

@@ -37,6 +37,23 @@ int main() {
     }
     assert(title == 4 && artist == 8);
     assert(mainVertices == 4 && leftVertices == 4 && rightVertices == 4);
+    std::set<int> performers;
+    for (const auto &v : stage.vertices) {
+        if (v.color.w != float(Musician))
+            continue;
+        assert(std::isfinite(v.point.x + v.point.y + v.point.z));
+        if (v.data.x != 4)
+            continue;
+        if (v.point.x < -5)
+            performers.insert(1);
+        if (v.point.x > 5)
+            performers.insert(2);
+        if (std::abs(v.point.x) < .5f && v.point.z < -34 && v.point.y > 5)
+            performers.insert(3);
+        if (std::abs(v.point.x) < .5f && v.point.z > -28 && v.point.y > 4)
+            performers.insert(4);
+    }
+    assert(performers.size() == 4);
     Mesh sculpture;
     sculpture.statue();
     std::set<float> finishes;
@@ -54,6 +71,23 @@ int main() {
         assert(std::isfinite(v.point.x + v.point.y + v.point.z));
         assert(v.point.y >= 2.3f && v.point.y < 17);
     }
+    for (float cam : {0.f, 11.f}) {
+        for (int i = 1; i <= 9; i++) {
+            Frame f{};
+            f.camera = cam;
+            f.motion = 2;
+            f.shotFrom = i;
+            f.shotTo = i % 9 + 1;
+            f.travel = 1;
+            Shot before(f);
+            f.shotFrom = f.shotTo;
+            f.shotTo = (i + 1) % 9 + 1;
+            f.travel = 0;
+            Shot after(f);
+            assert(length(before.eye - after.eye) < .001f && length(before.aim - after.aim) < .001f);
+            assert(fabsf(before.fov - after.fov) < .001f);
+        }
+    }
     std::set<size_t> counts;
     Frame f{};
     f.motion = 2;
@@ -64,6 +98,34 @@ int main() {
     f.blend = 1;
     f.time = 12;
     f.cue = f.previous = 5;
+    auto jets = [&](Frame state) {
+        Mesh m;
+        direct(m, state, Shot(state));
+        int apron = 0, ring = 0;
+        for (size_t i = 0; i < m.vertices.size(); i += 4) {
+            const auto &v = m.vertices[i];
+            if (v.color.w != 5)
+                continue;
+            V base = (v.point + m.vertices[i + 1].point) * .5f;
+            if (base.z < -26)
+                apron++;
+            else {
+                assert(std::abs(std::hypot(base.x, base.z) - 6.14f) < .001f);
+                ring++;
+            }
+        }
+        assert(!apron || (apron == 14 && ring == 12));
+        return apron + ring;
+    };
+    Frame burst = f;
+    burst.burstAge = .41f;
+    burst.burstStrength = 1;
+    assert(jets(f) == 0 && jets(burst) == 26);
+    burst.soft = 1;
+    assert(jets(burst) == 0);
+    burst.soft = 0;
+    burst.burstAge = 1.2f;
+    assert(jets(burst) == 0);
     auto countsFor = [&](float density, float roof) {
         f.density = density;
         f.roof = roof;
@@ -101,10 +163,12 @@ int main() {
             for (int prev = 0; prev < 6; prev++) {
                 f.previous = prev;
                 f.blend = .5;
-                for (int cam = 1; cam <= 8; cam++) {
+                for (int cam = 1; cam <= 11; cam++) {
                     f.camera = cam;
                     f.time = 7 * cam;
                     f.beat = prev * 9;
+                    f.burstAge = .37f;
+                    f.burstStrength = 1;
                     Mesh transition;
                     direct(transition, f, Shot(f));
                     assert(transition.vertices.size() <= maxAirQuads * 4);

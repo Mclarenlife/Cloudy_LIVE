@@ -24,7 +24,19 @@ struct Vertex {
 
 // Colors carry a material selector in w. The entire bowl and crowd are one
 // static indexed mesh. Only the light ribbons are streamed per frame.
-enum Surface { Solid, Screen, Deck, Person, Phone, Chrome, Ribbon, Detail, LyricPanel, Banner };
+enum Surface {
+    Solid,
+    Screen,
+    Deck,
+    Person,
+    Phone,
+    Chrome,
+    Ribbon,
+    Detail,
+    LyricPanel,
+    Banner,
+    Musician
+};
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
@@ -72,6 +84,7 @@ struct Mesh {
         }
     }
     void statue();
+    void band();
     // A single uninterrupted LED surface in a recessed frame. The right
     // display selects the lower half of the shared text texture.
     void panel(V center, float width, float height, float tilt, int side) {
@@ -161,6 +174,8 @@ struct Mesh {
                 box({x, y - .43f, -38}, {.76f, .75f, .92f}, night);
                 box({x, y - .49f, -37.51f}, {.54f, .32f, .09f}, trim, Ribbon,
                     {float(i) * .33f, 0, .46f, 2});
+                if (i < 4)
+                    continue;
                 float h = 1.3f + 1.45f * cosf(i * .66f);
                 box({x, 2 + h * .45f, -31}, {2.23f, std::max(.11f, h), 2}, night);
                 for (int j = 0; j < 5; j++) {
@@ -178,7 +193,7 @@ struct Mesh {
                     box({s * x + .58f, y, z + .51f}, {.035f, .03f, .05f}, trim, Ribbon);
                 }
             }
-            for (int i = 0; i < 14; i++) {
+            for (int i = 3; i < 14; i++) {
                 float x = s * (4.8f + i * 1.78f);
                 box({x, 1.4f, -28.1f}, {1.65f, 1.4f, 1.35f}, night);
                 for (int j = 0; j < 3; j++)
@@ -189,6 +204,7 @@ struct Mesh {
     }
     void stage() {
         rig();
+        band();
         box({0, .9f, -36}, {86, 1.8f, 15}, night);
         box({0, 1.16f, -36}, {84, 1.2f, 14}, steel, Deck);
         panel({0, 13.5f, -39.5f}, mainWidth, 21, 0, 0);
@@ -379,3 +395,5 @@ struct Mesh {
 } // namespace live
 
 #include "Sculpture.hpp"
+
+#include "Band.hpp"

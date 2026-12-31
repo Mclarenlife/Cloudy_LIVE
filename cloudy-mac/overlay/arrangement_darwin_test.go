@@ -150,3 +150,32 @@ func TestConcertRig(t *testing.T) {
 		}
 	}
 }
+
+func TestConcertStableWall(t *testing.T) {
+	s := &beat.ConcertScore{BPM: 120, FPS: 2}
+	r := arrangement{score: s}
+	for i := 0; i < 32; i++ {
+		s.Bars = append(s.Bars, i*4)
+		r.parts = append(r.parts, concertPart{i * 4, "phase", i % 6, .6, []int{3, 2, 1}})
+		for j := 0; j < 4; j++ {
+			s.Points = append(s.Points, beat.ConcertPoint{Phase: float32(i*4 + j)})
+		}
+		level := float32(.36)
+		if i == 11 || i >= 16 && i < 20 {
+			level = .81
+		}
+		r.density = append(r.density, level)
+	}
+	s.Bars = append(s.Bars, len(s.Points))
+	r.directVideo()
+	if len(r.walls) != 3 || r.walls[1].start != 16*4 || r.walls[2].start != 24*4 {
+		t.Fatal(r.walls)
+	}
+	var a, b concertFrame
+	r.videoAt(&a, 66)
+	r.videoAt(&b, 95)
+	r.videoAt(&b, 66)
+	if a != b || a[34] != .5 || a[32] == a[33] {
+		t.Fatal("video seek", a, b)
+	}
+}

@@ -34,6 +34,8 @@ func concertCredits(tr *music.Track) concertBanner {
 }
 
 type concertHost struct {
+	cover func(uintptr, *byte, int32)
+
 	banner        func(uintptr, string, string)
 	lastBanner    concertBanner
 	plan          arrangement
@@ -59,6 +61,7 @@ func (h *concertHost) open() error {
 	}
 	var create func() uintptr
 	purego.RegisterLibFunc(&create, lib, "CLCreate")
+	purego.RegisterLibFunc(&h.cover, lib, "CLCover")
 	purego.RegisterLibFunc(&h.banner, lib, "CLBanner")
 	purego.RegisterLibFunc(&h.lyric, lib, "CLLyrics")
 	purego.RegisterLibFunc(&h.draw, lib, "CLDraw")
@@ -104,7 +107,12 @@ func concertLines(lines []lyrics.Line, pos time.Duration, translate bool) concer
 	return concertText{left, right}
 }
 
-func (a *app) concertView() {
+func concertAperture(from, box ui.Rect, k float32) (ui.Rect, ui.Rect, float32) {
+	clip := lerpRect(from, box, k)
+	return clip, ui.Rect{X: -clip.X, Y: -clip.Y, W: box.W, H: box.H}, from.H * .5 * (1 - k)
+}
+
+func (a *app) concertView(reveal *nowPlayingReveal) {
 	host := &a.concert
 	if a.win == nil {
 		return
@@ -116,24 +124,39 @@ func (a *app) concertView() {
 		})
 		return
 	}
-	ui.NativeView(host).Style(fills).PassThrough(true)
+	// Keep the Metal drawable at the window's resolution throughout the
+	// reveal. Only its viewport clip follows the player bar.
+	c := ui.Current()
+	bounds := func() (ui.Rect, ui.Rect, float32) {
+		win := c.Size().Get()
+		return concertAperture(reveal.from(), ui.Rect{W: win.Width, H: win.Height}, a.npAt())
+	}
+	ui.Box().PassThrough(true).Style(at(func() ui.Rect { r, _, _ := bounds(); return r }), s.Overflow(s.Clip),
+		s.Radius(func() float32 { _, _, radius := bounds(); return radius }),
+		ui.LiveOpacity(func() float32 { return easeRange(a.npAt(), 0, .3) })).Children(func() {
+		ui.NativeView(host).Style(at(func() ui.Rect { _, r, _ := bounds(); return r })).PassThrough(true)
+	})
 	ui.OnCleanup(func() {
 		host.plan = arrangement{}
 		if host.view != 0 {
 			host.hide(host.view)
 		}
 	})
-	c := ui.Current()
 	var d conductor
 	var lastCover *artwork
+	coverReady := false
 	var colors [6]float32
 	ticks := ticking(func() time.Duration {
 		if a.settings.Concert.Quality < 0 {
 			return time.Second / 24
 		}
 		return time.Second / 30
-	}, func() bool { return !c.WindowHidden().Get() && a.npShown() && a.pl.Playing() && a.motion != motionOff })
+	}, func() bool {
+		return !c.WindowHidden().Get() && a.npShown() && a.npAt() >= 1 && a.pl.Playing() && a.motion != motionOff
+	})
+	drawn := false
 	type sample struct {
+		Frozen   bool
 		Tick     int
 		Pos      time.Duration
 		Style    concertPreferences
@@ -155,15 +178,12 @@ func (a *app) concertView() {
 		if a.motion == motionOff {
 			m = 0
 		}
-		state := sample{Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || !a.npShown(), Playing: a.pl.Playing()}
+		state := sample{Frozen: !a.npShown() || a.npAt() < 1, Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || (!a.npShown() && a.npAt() <= 0), Playing: a.pl.Playing()}
 		if tr := a.pl.Current(); tr != nil {
 			state.Track = tr.Key()
 			state.Banner = concertCredits(tr)
-			if state.Style.Palette == 0 {
-				// Query this track's cache key, since npArt may still refer to
-				// the previous track while the new image loads.
-				state.Cover = a.art.get(sizedImage(tr.Album.ImageURL, 600), true)
-			}
+			// Side panels always use this track's image, even with a fixed palette.
+			state.Cover = a.art.get(sizedImage(tr.Album.ImageURL, 600), true)
 			_, state.Progress = a.pl.ConcertScore()
 			if !state.Style.HideWallLyrics {
 				lines, _ := a.shownLyrics()
@@ -180,9 +200,16 @@ func (a *app) concertView() {
 			return
 		}
 		if state.Hidden {
+			drawn = false
 			host.hide(host.view)
 			return
 		}
+		// Keep the last presented drawable. Only the enclosing clip animates;
+		// the Frozen edge forces a fresh sample even if playback was paused.
+		if state.Frozen && drawn {
+			return
+		}
+		drawn = true
 		lines, _ := a.shownLyrics()
 		score, _ := a.pl.ConcertScore()
 		shift := time.Duration(0)
@@ -199,16 +226,19 @@ func (a *app) concertView() {
 		// Keep the two side displays in frame throughout a timed song, including
 		// short gaps, so individual words never cause camera cuts.
 		if state.Timed && state.Style.Camera == 0 {
-			switch frame[8] {
-			case 3, 4:
-				frame[8] = 7
-			case 2, 5:
-				frame[8] = 8
-			default:
-				frame[8] = 6
-			}
+			frame[8] = 11 // dedicated two-panel rail
 		}
-		if state.Cover != lastCover {
+		if !coverReady || state.Cover != lastCover {
+			coverReady = true
+			var pixels []byte
+			if state.Cover != nil && !state.Cover.failed {
+				pixels = state.Cover.concertPixels
+			}
+			if len(pixels) == concertCoverSize*concertCoverSize*4 {
+				host.cover(host.view, &pixels[0], int32(len(pixels)))
+			} else {
+				host.cover(host.view, nil, 0)
+			}
 			lastCover = state.Cover
 			colors = concertCover(lastCover)
 		}
@@ -269,7 +299,7 @@ func (a *app) concertMenu() {
 		}
 		a.menuBelow(b, false, [][]menuAction{{
 			a.concertPlanMenu(),
-			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台"),
+			choose("机位", &pref.Camera, 0, "自动导播", "舞台正面", "内场前排", "高空摇臂", "俯瞰全场", "环绕中心台", "横移跟拍", "看台俯冲", "沿台推进", "侧翼弧线", "乐队近景"),
 			choose("配色", &pref.Palette, 0, "跟随封面", "熔金", "冰蓝", "紫罗兰", "按音频选色"),
 			choose("巨幕", &pref.Screen, 0, "跟随音乐", "日蚀", "极光", "夜城", "万花镜", "日冕", "声浪"),
 			choose("灯阵", &pref.Lights, 0, "跟随音乐", "垂直光幕", "平行扫光", "交叉矩阵", "收束天幕", "全场扇形", "螺旋追光"),

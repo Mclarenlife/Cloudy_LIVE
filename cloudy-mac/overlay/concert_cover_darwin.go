@@ -1,6 +1,8 @@
 package app
 
 import (
+	xdraw "golang.org/x/image/draw"
+	"image"
 	"math"
 
 	s "github.com/egoist/mygo/style"
@@ -42,4 +44,19 @@ func concertApplyCover(frame *concertFrame, pref concertPreferences, colors [6]f
 	}
 	frame[11] = 0
 	copy(frame[24:30], colors[:])
+}
+
+// Build this on the artwork decoder's worker, never on the display tick.
+const concertCoverSize = 256
+
+func concertThumbnail(img image.Image) []byte {
+	if img == nil || img.Bounds().Empty() {
+		return nil
+	}
+	b := img.Bounds()
+	side := min(b.Dx(), b.Dy())
+	origin := b.Min.Add(image.Pt((b.Dx()-side)/2, (b.Dy()-side)/2))
+	dst := image.NewRGBA(image.Rect(0, 0, concertCoverSize, concertCoverSize))
+	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, image.Rectangle{Min: origin, Max: origin.Add(image.Pt(side, side))}, xdraw.Src, nil)
+	return dst.Pix
 }

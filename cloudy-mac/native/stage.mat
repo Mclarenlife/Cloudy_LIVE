@@ -14,6 +14,8 @@ material {
         { type : float4, name : eye },
         { type : float4[4], name : pools },
         { type : float, name : hasText },
+        { type : sampler2d, name : cover },
+        { type : float, name : hasCover },
         { type : sampler2d, name : credits },
         { type : sampler2d, name : words }
     ]
@@ -48,6 +50,19 @@ vertex {
             mat2 m=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
             d.xz=m*pos.xz-pos.xz;
             if(c.a==5.) c.xz=m*c.xz;
+        }
+        if(c.a==10. && a.x>0. && materialParams.pit.w>1.5){
+            if(a.x<3.5){
+                float stroke=a.x==1.?p.y:materialParams.accent.w;
+                float angle=.075*sin(p.w*3.14159+a.x*2.)+stroke*.64;
+                if(a.x==3.) angle=.24*sin(p.w*6.28318+a.w)+.23*p.y;
+                vec2 arm=pos.yz-a.yz;
+                d.yz=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*arm-arm;
+            }else{
+                float nod=.5+.5*cos(p.w*6.28318+.12*a.w);
+                d.yz=vec2(-.043,.046)*nod;
+                d.x=.04*sin(p.w*1.57+a.w);
+            }
         }
         material.worldPosition.xyz+=d;
         material.xyz=vec4(pos+d,1.);
@@ -162,6 +177,40 @@ fragment {
         }
         return result*(.54+.67*materialParams.hue.w+.23*materialParams.pulse.y);
     }
+    // Preserve the square sleeve's proportions. Blur into the wings and
+    // tint the highlights with the same pair of colours as the physical rig.
+    vec3 sleeve(vec2 uv) {
+        vec4 pulse=materialParams.pulse;
+        vec3 h=materialParams.hue.rgb,z=materialParams.accent.rgb;
+        vec2 p=uv-.5;
+        float edge=smoothstep(.20,.50,abs(p.x));
+        float phase=pulse.x*.23;
+        float shimmer=.5+.5*cos(p.y*5.+p.x*3.+phase);
+        vec3 color;
+        if(materialParams.hasCover>.5) {
+            // Soft mirrored extension beyond the edges, no stretching.
+            vec2 q=p*vec2(1.7143,1.)*(.94+.022*cos(phase));
+            q.x=sign(q.x)*(.5-abs(.5-abs(q.x)));
+            q+=.5;
+            float radius=.0025+.058*edge;
+            vec3 art=texture(materialParams_cover,q).rgb*.32;
+            for(int j=0;j<8;j++){
+                float t=float(j)*.785398;
+                vec2 tap=clamp(q+vec2(cos(t),sin(t))*radius,.002,.998);
+                art+=texture(materialParams_cover,tap).rgb*.085;
+            }
+            float light=dot(art,vec3(.2126,.7152,.0722));
+            vec3 grade=mix(h,z,smoothstep(.06,.74,light))*(light+.035);
+            color=mix(art,grade,.26+.52*edge)*(.79+.16*shimmer);
+        } else {
+            // A sleeve may be unavailable for a local file or while switching.
+            float halo=trace(length(p*vec2(1.6,1.))-.23,12.);
+            color=mix(h,z,shimmer)*(.06+.22*halo+.08*noise2(p*9.+phase));
+        }
+        float vignette=1.-.58*smoothstep(.20,.65,length(p));
+        float led=1.-.08*step(.84,fract(uv.y*112.));
+        return (color*(1.-.48*edge)+h*.026+z*edge*.048)*vignette*led;
+    }
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 c=variable_paint,a=variable_props,p=materialParams.pulse;
@@ -254,6 +303,14 @@ fragment {
                 vec3 ledColor=mix(h,z,.24+.38*wave);
                 rgb=(ledColor+vec3(.026))*(a.w>1.5?3.2:1.32)*(.8+.4*wave+.5*hit);
             }
+        } else if(id>9.5) {
+            vec3 normal=normalize(cross(dFdx(q),dFdy(q)));
+            if(dot(view,normal)<0.)normal=-normal;
+            vec3 key=normalize(vec3(.43,1.,.62));
+            float rim=pow(1.-abs(dot(normal,view)),2.);
+            float shine=pow(max(0.,dot(normal,normalize(key+view))),16.);
+            rgb=c.rgb*(.38+max(0.,dot(normal,key))*1.15+.34*h+.34*hit);
+            rgb+=rim*(.07+.47*z+.23*h)+shine*(.035+c.rgb*.77);
         } else if(id>8.5) {
             float ink=texture(materialParams_credits,vec2(a.x,(clamp(a.y,.004,.996)+a.z)*.5)).r;
             float rim=step(.977,abs(a.y*2.-1.));
@@ -262,16 +319,15 @@ fragment {
             vec3 base=vec3(.004,.006,.012)+color*(.032+edge*.16+rim*(.42+.37*hit));
             rgb=mix(base,vec3(1.62)+z*.18,ink);
         } else if(id>7.5) {
-            vec2 uv=vec2((a.x-.5)*1.7143,.89-a.y);
-            vec3 feed=displayAt(uv);
+            vec3 feed=sleeve(a.xy);
             if(materialParams.hasText>.5) {
                 // Guard the atlas seam even under bilinear filtering.
                 float ink=texture(materialParams_words,vec2(a.x,(clamp(a.y,.002,.998)+a.z)*.5)).r;
-                float fade=smoothstep(.21,.5,abs(a.y-.5));
-                vec3 base=min(feed,vec3(1.))*(.09+.44*fade)+h*.035;
+                float fade=smoothstep(.075,.40,abs(a.y-.5));
+                vec3 base=min(feed,vec3(.8))*(.22+.74*fade)+h*.014;
                 rgb=mix(base,vec3(1.64,1.58,1.52)+z*.19,ink);
             } else {
-                rgb=feed*.78;
+                rgb=feed;
             }
         } else if(id>6.5) {
             rgb=mix(c.rgb,z,.32)*(.62+hit+.4*e);
