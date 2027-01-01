@@ -82,14 +82,19 @@ def render_check(test, tmp):
     env = os.environ.copy()
     if env.get("GITHUB_ACTIONS") == "true":
         chrome = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application"
-        driver = next(chrome.glob("*/vk_swiftshader_icd.json"), None)
+        driver = next(chrome.glob("*/vk_swiftshader.dll"), None)
         if driver is None:
             print("No SwiftShader device on this host, skipping GPU capture.")
             return
-        env.update(VK_DRIVER_FILES=str(driver), VK_ICD_FILENAMES=str(driver))
-        loader = driver.with_name("vulkan-1.dll")
-        if loader.exists():
-            env["PATH"] = str(loader.parent) + os.pathsep + env["PATH"]
+        # Use SwiftShader's documented direct Vulkan entry point. Only the
+        # disposable test copy sees this runtime, never the shipping folder.
+        # https://github.com/google/swiftshader#usage
+        sandbox = tmp / "vk-test"
+        sandbox.mkdir()
+        shutil.copyfile(driver, sandbox / "vulkan-1.dll")
+        shutil.copyfile(test.parent / "LiveStage.dll", sandbox / "LiveStage.dll")
+        shutil.copytree(test.parent / "resources", sandbox / "resources")
+        test = Path(shutil.copyfile(test, sandbox / test.name))
         print("Testing Vulkan with", driver, flush=True)
     elif env.get("CLOUDY_RENDER_TEST") != "1":
         return
