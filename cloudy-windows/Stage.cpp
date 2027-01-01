@@ -1,5 +1,5 @@
-#include "WindowsText.hpp"
 #include "../cloudy-mac/native/StageRenderer.hpp"
+#include "WindowsText.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -92,6 +92,12 @@ struct WindowsStage : StageRenderer {
             chain = replacement;
             width = w;
             height = h;
+        }
+        // Pre-warm the first frame even on a paused track. Filament may
+        // still be compiling its material variants on the first submission.
+        if (scratch->pixels.empty() && render(f, w, h)) {
+            renderer->endFrame();
+            engine->flushAndWait();
         }
         if (!render(f, w, h))
             return 0;

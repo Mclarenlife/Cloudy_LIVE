@@ -1,4 +1,4 @@
-"""Run from an x64 Visual Studio developer prompt with clang-cl and Go."""
+"""Run from an x64 Visual Studio developer prompt with MSVC and Go."""
 import ctypes
 import hashlib
 import os
@@ -42,7 +42,7 @@ def renderer(tmp, sdk, out):
     for name in ["stage", "air"]:
         run(sdk / "bin/matc.exe", "-p", "desktop", "-a", "vulkan", "-o",
             out / "resources" / (name + ".filamat"), native / (name + ".mat"))
-    cc = ["clang-cl", "/nologo", "/std:c++20", "/EHsc", "/MD", "/utf-8", "/O2",
+    cc = ["cl", "/nologo", "/Zc:__cplusplus", "/std:c++20", "/EHsc", "/MD", "/utf-8", "/O2",
           "/I" + str(sdk / "include")]
     for test in [native / "ShowTest.cpp", here / "TextTest.cpp"]:
         run(*cc, test, "gdi32.lib", "user32.lib", cwd=tmp)

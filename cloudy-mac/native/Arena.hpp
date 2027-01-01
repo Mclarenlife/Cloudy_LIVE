@@ -439,8 +439,8 @@ struct Mesh {
                     V o{radius * sinf(a), 0, radius * cosf(a)};
                     if (o.x * o.x / 2560 + o.z * o.z / 4050 > 1)
                         continue;
-                    bool near = row < 4 || (o.z > 28 && o.z < 42 && fabsf(o.x) < 17 && row % 4 == 0);
-                    guest(o, 1.56f + .39f * rnd(), rnd(), near, true);
+                    bool detailed = row < 4 || (o.z > 28 && o.z < 42 && fabsf(o.x) < 17 && row % 4 == 0);
+                    guest(o, 1.56f + .39f * rnd(), rnd(), detailed, true);
                 }
             }
             return;
