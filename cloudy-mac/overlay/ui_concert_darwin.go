@@ -3,12 +3,9 @@ package app
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/ebitengine/purego"
-	_ "github.com/egoist/mygo/native" // register MyGo's NSView host
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/nya-owo/cloudy/internal/lyrics"
@@ -36,52 +33,8 @@ func concertCredits(tr *music.Track) concertBanner {
 }
 
 type concertHost struct {
-	cover func(uintptr, *byte, int32)
-
-	banner        func(uintptr, string, string)
-	lastBanner    concertBanner
-	plan          arrangement
-	view          uintptr
-	lyric         func(uintptr, string, string)
-	lastLine      concertText
-	draw          func(uintptr, *concertFrame)
-	hide, release func(uintptr)
-}
-
-func (h *concertHost) NativeView() uintptr { return h.view }
-func (h *concertHost) open() error {
-	if h.view != 0 {
-		return nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	lib, err := purego.Dlopen(filepath.Join(filepath.Dir(exe), "../Frameworks/LiveStage.dylib"), purego.RTLD_LOCAL|purego.RTLD_NOW)
-	if err != nil {
-		return err
-	}
-	var create func() uintptr
-	purego.RegisterLibFunc(&create, lib, "CLCreate")
-	purego.RegisterLibFunc(&h.cover, lib, "CLCover")
-	purego.RegisterLibFunc(&h.banner, lib, "CLBanner")
-	purego.RegisterLibFunc(&h.lyric, lib, "CLLyrics")
-	purego.RegisterLibFunc(&h.draw, lib, "CLDraw")
-	purego.RegisterLibFunc(&h.hide, lib, "CLHide")
-	purego.RegisterLibFunc(&h.release, lib, "CLRelease")
-	h.view = create()
-	if h.view == 0 {
-		return fmt.Errorf("Metal 或舞台材质不可用")
-	}
-	return nil
-}
-func (h *concertHost) close() {
-	if h.view != 0 {
-		h.release(h.view)
-		h.view = 0
-		h.lastLine = concertText{}
-		h.lastBanner = concertBanner{}
-	}
+	concertSurface
+	plan arrangement
 }
 
 type concertText struct{ left, right string }
@@ -122,11 +75,11 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 	if err := host.open(); err != nil {
 		fmt.Fprintln(os.Stderr, "Cloudy 现场:", err)
 		ui.Column().Style(fills, centered).Children(func() {
-			ui.Text("现场加载失败，请检查 Metal 支持和应用资源").Style(s.TextColor(white))
+			ui.Text("现场加载失败，请检查显卡驱动和应用资源").Style(s.TextColor(white))
 		})
 		return
 	}
-	// Keep the Metal drawable at the window's resolution throughout the
+	// Keep the stage at the window's resolution throughout the
 	// reveal. Only its viewport clip follows the player bar.
 	c := ui.Current()
 	bounds := func() (ui.Rect, ui.Rect, float32) {
@@ -136,16 +89,15 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 	ui.Box().PassThrough(true).Style(at(func() ui.Rect { r, _, _ := bounds(); return r }), s.Overflow(s.Clip),
 		s.Radius(func() float32 { _, _, radius := bounds(); return radius }),
 		ui.LiveOpacity(func() float32 { return easeRange(a.npAt(), 0, .3) })).Children(func() {
-		ui.NativeView(host).Style(at(func() ui.Rect { _, r, _ := bounds(); return r })).PassThrough(true)
+		host.mount(func() ui.Rect { _, r, _ := bounds(); return r })
 	})
 	ui.OnCleanup(func() {
 		host.plan = arrangement{}
-		if host.view != 0 {
-			host.hide(host.view)
-		}
+		host.suspend()
 	})
 	var d conductor
 	var lastCover *artwork
+	var pixels []byte
 	coverReady := false
 	var colors [6]float32
 	ticks := ticking(func() time.Duration {
@@ -158,6 +110,8 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 	})
 	drawn := false
 	type sample struct {
+		Size     ui.Size
+		Scale    float32
 		Frozen   bool
 		Moving   bool
 		Keys     bool
@@ -183,7 +137,7 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 		if a.motion == motionOff {
 			m = 0
 		}
-		state := sample{Frozen: !a.npShown() || a.npAt() < 1, Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || (!a.npShown() && a.npAt() <= 0), Playing: a.pl.Playing()}
+		state := sample{Size: c.Size().Get(), Scale: c.Scale().Get() * c.Zoom(), Frozen: !a.npShown() || a.npAt() < 1, Tick: ticks(), Style: a.settings.Concert, Motion: m, Hidden: c.WindowHidden().Get() || (!a.npShown() && a.npAt() <= 0), Playing: a.pl.Playing()}
 		if tr := a.pl.Current(); tr != nil {
 			state.Track = tr.Key()
 			state.Moving, state.Keys = a.concertLead(tr, state.Style.Singer)
@@ -206,12 +160,9 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 		}
 		return state
 	}, func(state, _ sample) {
-		if host.view == 0 {
-			return
-		}
 		if state.Hidden {
 			drawn = false
-			host.hide(host.view)
+			host.suspend()
 			return
 		}
 		// Keep the last presented drawable. Only the enclosing clip animates;
@@ -238,30 +189,18 @@ func (a *app) concertView(reveal *nowPlayingReveal) {
 			frame[49] = 1
 		}
 		finishDirection(&frame, state.Style.Camera, state.Timed, state.Moving)
-		if !coverReady || state.Cover != lastCover {
+		changed := !coverReady || state.Cover != lastCover
+		if changed {
 			coverReady = true
-			var pixels []byte
+			pixels = nil
 			if state.Cover != nil && !state.Cover.failed {
 				pixels = state.Cover.concertPixels
-			}
-			if len(pixels) == concertCoverSize*concertCoverSize*4 {
-				host.cover(host.view, &pixels[0], int32(len(pixels)))
-			} else {
-				host.cover(host.view, nil, 0)
 			}
 			lastCover = state.Cover
 			colors = concertCover(lastCover)
 		}
 		concertApplyCover(&frame, state.Style, colors)
-		if state.Banner != host.lastBanner {
-			host.banner(host.view, state.Banner.title, state.Banner.artist)
-			host.lastBanner = state.Banner
-		}
-		if state.Line != host.lastLine {
-			host.lyric(host.view, state.Line.left, state.Line.right)
-			host.lastLine = state.Line
-		}
-		host.draw(host.view, &frame)
+		host.present(frame, state.Banner, state.Line, pixels, changed, state.Size, state.Scale)
 	})
 }
 func (a *app) concertCaption() {

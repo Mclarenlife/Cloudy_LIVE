@@ -240,7 +240,7 @@ index 5b863f5..57fab25 100644
  // the tray, that may be hidden.
  func (a *app) checkForUpdates() {
 +	if !a.updates {
-+		mygo.Shell.OpenExternal("https://github.com/Mclarenlife/Cloudy_LIVE/tree/main/cloudy-mac")
++		mygo.Shell.OpenExternal("https://github.com/Mclarenlife/Cloudy_LIVE")
 +		return
 +	}
  	a.showMain()
