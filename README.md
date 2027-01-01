@@ -1,8 +1,12 @@
 # Cloudy LIVE
 
-## macOS 版 · Cloudy 内置「现场」
+## Windows 和 macOS · Cloudy 内置「现场」
 
-在 [Cloudy](https://github.com/nya-owo/cloudy) 播放歌曲，展开播放页，在「分析」右边点「现场」或按 ⌘4。原播放器负责播放、切歌和定位。Filament 通过 Metal 在同一窗口里绘制演唱会，直接读取播放器的频谱和播放进度。无需单独启动服务、安装桥接模块或授权系统录音。
+**Windows 10/11 x64**　从 [GitHub Actions](https://github.com/Mclarenlife/Cloudy_LIVE/actions/workflows/windows.yml?query=branch%3Amain) 最近一次成功的构建中下载 `Cloudy-Windows-x64`。完整解压后运行 `Cloudy.exe`，需要支持 Vulkan 的显卡驱动。详见 [Windows 使用和编译说明](cloudy-windows/README.md)。
+
+**macOS 14+**　适用于 Apple Silicon，使用 Metal 渲染。详见 [macOS 构建说明](cloudy-mac/README.md)。下方实机截图来自 macOS。
+
+在 [Cloudy](https://github.com/nya-owo/cloudy) 播放歌曲，展开播放页，在「分析」右边点「现场」，也可以按 Ctrl+4（Mac 上按 ⌘4）。原播放器负责播放、切歌和定位。Filament 在同一窗口里绘制演唱会，直接读取播放器的频谱和播放进度。无需单独启动服务、安装桥接模块或授权系统录音。
 
 ![中央银色机械雕塑、歌曲横幅与左右双语副屏，Metal 实机截图，歌词为排版样例](docs/concert-lyrics.png)
 
@@ -32,6 +36,8 @@
 
 ![纯音乐模式的中央键盘手与舞台电钢琴](docs/concert-keys.png)
 
+## macOS 启动与构建
+
 **启动**　需 Apple Silicon 和 macOS 14 或更高版本。先用 ⌘Q 退出原版，再打开本项目下的 `build/Cloudy.app`。应用标识与原版不同，可能共用 Cloudy 的设置和登录数据。请保留原版，避免同时运行。此构建使用本地签名，未经 Apple 公证。原版程序自动更新已关闭，插件更新保留。
 
 **从源码构建**　安装 Xcode 命令行工具，首次需联网获取 Cloudy、Go、Filament 和依赖。双击 `start.command` 或在项目根目录执行以下命令。此版本仅面向 macOS。
@@ -47,7 +53,7 @@ open build/Cloudy.app
 
 ## 旧版独立舞台和浏览器版
 
-以下说明仅用于原有 WebGL 舞台。它的快捷键、房间和连接方式与上面的 macOS 内置版分开维护。
+以下说明仅用于原有 WebGL 舞台。它的快捷键、房间和连接方式与上面的 Windows 和 macOS 内置版分开维护。
 
 ![旧版独立舞台](docs/stage.png)
 

@@ -81,7 +81,7 @@ def render_check(test, tmp):
     # driver nor any browser files are included in the player.
     env = os.environ.copy()
     if env.get("GITHUB_ACTIONS") == "true":
-        chrome = Path(env["ProgramFiles"]) / "Google/Chrome/Application"
+        chrome = Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application"
         driver = next(chrome.glob("*/vk_swiftshader_icd.json"), None)
         if driver is None:
             print("No SwiftShader device on this host, skipping GPU capture.")
@@ -90,6 +90,7 @@ def render_check(test, tmp):
         loader = driver.with_name("vulkan-1.dll")
         if loader.exists():
             env["PATH"] = str(loader.parent) + os.pathsep + env["PATH"]
+        print("Testing Vulkan with", driver, flush=True)
     elif env.get("CLOUDY_RENDER_TEST") != "1":
         return
     captures = build / "windows-captures"
@@ -105,7 +106,7 @@ def main(tmp):
     shutil.copytree(src / "resources", out / "resources")
     renderer(tmp, sdk, out)
     os.environ.update(GOWORK="off", CGO_ENABLED="0", GOOS="windows", GOARCH="amd64")
-    run("go", "vet", "-buildvcs=false", "./internal/...", cwd=src)
+    run("go", "vet", "-trimpath", "-buildvcs=false", "./internal/...", cwd=src)
     run("go", "test", "-buildvcs=false", "-trimpath", "-count=2", "./internal/app", "./internal/beat",
         "-run", "Test(CmdNumberChoosesTab|NowPlayingTabsStayPut|Concert|AnalysisFitsSmallestWindow)", cwd=src)
     test = out / "package.test.exe"
