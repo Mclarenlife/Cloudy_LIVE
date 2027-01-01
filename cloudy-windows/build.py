@@ -76,6 +76,28 @@ def source(tmp):
     return src
 
 
+def render_check(test, tmp):
+    # Only use an installed software Vulkan device in CI. Neither the
+    # driver nor any browser files are included in the player.
+    env = os.environ.copy()
+    if env.get("GITHUB_ACTIONS") == "true":
+        chrome = Path(env["ProgramFiles"]) / "Google/Chrome/Application"
+        driver = next(chrome.glob("*/vk_swiftshader_icd.json"), None)
+        if driver is None:
+            print("No SwiftShader device on this host, skipping GPU capture.")
+            return
+        env.update(VK_DRIVER_FILES=str(driver), VK_ICD_FILENAMES=str(driver))
+        loader = driver.with_name("vulkan-1.dll")
+        if loader.exists():
+            env["PATH"] = str(loader.parent) + os.pathsep + env["PATH"]
+    elif env.get("CLOUDY_RENDER_TEST") != "1":
+        return
+    captures = build / "windows-captures"
+    captures.mkdir(exist_ok=True)
+    env["CLOUDY_STAGE_CAPTURE"] = str(captures)
+    run(test, "-test.run=^TestConcertWindowsRender$", "-test.v", cwd=tmp, env=env)
+
+
 def main(tmp):
     src = source(tmp)
     sdk = filament(tmp)
@@ -90,6 +112,7 @@ def main(tmp):
     run("go", "test", "-buildvcs=false", "-trimpath", "-c", "-o", test, "./internal/app", cwd=src)
     run(test, "-test.run=^TestConcertWindowsPackage$", "-test.v", cwd=src,
         env=dict(os.environ, CLOUDY_CHECK_PACKAGE="1"))
+    render_check(test, tmp)
     test.unlink()
     run("go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w -H=windowsgui",
         "-o", out / "Cloudy.exe", ".", cwd=src)

@@ -16,6 +16,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Packaged resources sit beside the executable in their own subdirectory.
+// The isolated profile may still supply an explicit resource override.
+func init() {
+	if exe, err := os.Executable(); err == nil && filepath.Base(exe) == "Cloudy.exe" {
+		mygo.App.SetName("Cloudy")
+		mygo.App.SetVersion("1.5.10.14")
+		mygo.App.SetPath(mygo.PathResources, filepath.Join(filepath.Dir(exe), "resources"))
+	}
+}
+
 // The DLL receives only flat buffers. It copies metadata and cover pixels
 // before returning and finishes readback before returning the frame.
 type stageDLL struct {

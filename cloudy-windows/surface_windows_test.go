@@ -1,9 +1,14 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
+	"image"
+	"image/png"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestConcertWindowsSurface(t *testing.T) {
@@ -39,5 +44,66 @@ func TestConcertWindowsPackage(t *testing.T) {
 	}
 	if _, err := loadStage(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Optional driver test for a Vulkan-enabled build host. Exercises the actual
+// packaged shader binaries and Go-to-DLL ABI, including paused first draw.
+func TestConcertWindowsRender(t *testing.T) {
+	dir := os.Getenv("CLOUDY_STAGE_CAPTURE")
+	if dir == "" {
+		t.Skip("no Vulkan device requested")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	d, err := loadStage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := d.create(&d.solid[0], int32(len(d.solid)), &d.air[0], int32(len(d.air)))
+	if stage == 0 {
+		t.Fatal("Vulkan unavailable")
+	}
+	defer d.destroy(stage)
+	d.cover(stage, nil, 0)
+	d.text(stage, "Cloudy Live", "现场乐队", "Sound check", "现场试音")
+	for i, scene := range []float32{1, 0, 1} {
+		w, h := 800, 520
+		if i == 1 {
+			w, h = 960, 540
+		}
+		f := concertFrame{53, .5, .5, 10, .5, .5, .5, .5, 1, 1, 2, 0, 1, 1, 0, .6, .6, .4, 1, .5, 11}
+		f[50] = scene
+		name := []string{"crown", "runway", "floor"}[i]
+		if i == 2 {
+			f[8] = 10
+			d.text(stage, "Cloudy Live", "现场乐队", "", "")
+		}
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		if d.draw(stage, &f, int32(w), int32(h), &img.Pix[0]) != 1 {
+			t.Fatal("render failed", name)
+		}
+		var light, dark int
+		for n := 0; n < len(img.Pix); n += 4 {
+			y := int(img.Pix[n]) + int(img.Pix[n+1]) + int(img.Pix[n+2])
+			if y > 320 {
+				light++
+			}
+			if y < 200 {
+				dark++
+			}
+		}
+		if light < 1000 || dark < 1000 {
+			t.Fatalf("invalid %s: %d light, %d dark", name, light, dark)
+		}
+		file, err := os.Create(filepath.Join(dir, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = png.Encode(file, img)
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
