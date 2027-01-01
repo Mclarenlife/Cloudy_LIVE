@@ -188,10 +188,10 @@ struct StageRenderer {
         air.params()->setParameter("extent", F{sideWidth * .5f * cosf(sideAngle), sideHeight * .5f,
                                                artistHeight * .5f, titleHeight * .5f});
     }
-    bool render(Frame f, uint32_t w, uint32_t h) {
+    bool render(Frame f, uint32_t w, uint32_t h, bool allowSkip = true) {
         if (circular != (f.circular > 0))
             setLayout(f.circular > 0, {});
-        if (!renderer->beginFrame(chain))
+        if (!renderer->beginFrame(chain) && allowSkip)
             return false;
         Shot shot(f);
         view->setViewport({0, 0, w, h});

@@ -93,13 +93,15 @@ struct WindowsStage : StageRenderer {
             width = w;
             height = h;
         }
+        // The producer already drops stale frames. Do not skip the final
+        // pose on a paused track even if Filament suggests skipping.
         // Pre-warm the first frame even on a paused track. Filament may
         // still be compiling its material variants on the first submission.
-        if (scratch->pixels.empty() && render(f, w, h)) {
+        if (scratch->pixels.empty() && render(f, w, h, false)) {
             renderer->endFrame();
             engine->flushAndWait();
         }
-        if (!render(f, w, h))
+        if (!render(f, w, h, false))
             return 0;
         using Ticket = std::shared_ptr<Readback>;
         scratch->pixels.resize(w * h * 4);
@@ -114,15 +116,17 @@ struct WindowsStage : StageRenderer {
                                  },
                                  new Ticket(scratch)));
         renderer->endFrame();
-        if (!engine->flushAndWait(5000000000ULL))
-            return -1;
-        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        // Software Vulkan and first-use shader compilation can take seconds.
+        // This wait runs on the renderer thread, never on the UI thread.
+        if (!engine->flushAndWait(60000000000ULL))
+            return -2;
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (!scratch->ready) {
             engine->pumpMessageQueues();
             if (scratch->ready)
                 break;
             if (std::chrono::steady_clock::now() > deadline)
-                return -1;
+                return -3;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         std::memcpy(out, scratch->pixels.data(), scratch->pixels.size());
@@ -165,7 +169,7 @@ API int CLDraw(WindowsStage *stage, const float *data, uint32_t w, uint32_t h, u
     try {
         return stage->draw(frame, w, h, out);
     } catch (...) {
-        return -1;
+        return -4;
     }
 }
 } // namespace live

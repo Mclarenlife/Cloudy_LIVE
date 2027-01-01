@@ -68,9 +68,9 @@ func TestConcertWindowsRender(t *testing.T) {
 	d.cover(stage, nil, 0)
 	d.text(stage, "Cloudy Live", "现场乐队", "Sound check", "现场试音")
 	for i, scene := range []float32{1, 0, 1} {
-		w, h := 800, 520
+		w, h := 512, 336
 		if i == 1 {
-			w, h = 960, 540
+			w, h = 576, 324
 		}
 		f := concertFrame{53, .5, .5, 10, .5, .5, .5, .5, 1, 1, 2, 0, 1, 1, 0, .6, .6, .4, 1, .5, 11}
 		f[50] = scene
@@ -80,8 +80,8 @@ func TestConcertWindowsRender(t *testing.T) {
 			d.text(stage, "Cloudy Live", "现场乐队", "", "")
 		}
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
-		if d.draw(stage, &f, int32(w), int32(h), &img.Pix[0]) != 1 {
-			t.Fatal("render failed", name)
+		if rc := d.draw(stage, &f, int32(w), int32(h), &img.Pix[0]); rc != 1 {
+			t.Fatal("render failed", name, rc)
 		}
 		var light, dark int
 		for n := 0; n < len(img.Pix); n += 4 {
